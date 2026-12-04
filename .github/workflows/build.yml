@@ -1,3 +1,4 @@
+
 name: Construir APK - Palavra de Vida
 
 on:
@@ -13,6 +14,14 @@ jobs:
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
+
+      - name: Baixar Bíblia Almeida 1911
+        run: |
+          mkdir -p app/src/main/assets
+          curl -L --fail --retry 3 \
+            "https://raw.githubusercontent.com/Projeto-Euaggelion/biblia.publica/main/versoes/alm1911/sql/alm1911.sqlite" \
+            -o app/src/main/assets/bible.sqlite
+          ls -lh app/src/main/assets/bible.sqlite
 
       - name: Configurar Java
         uses: actions/setup-java@v4
