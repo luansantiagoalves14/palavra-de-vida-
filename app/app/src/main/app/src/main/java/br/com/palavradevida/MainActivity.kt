@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -86,12 +84,20 @@ private object BibleDatabase {
     private fun open(context: Context): SQLiteDatabase {
         val file = File(context.filesDir, "bible.sqlite")
 
-        if (!file.exists()) {
+        if (!file.exists() || file.length() == 0L) {
+            file.delete()
+
             context.assets.open("bible.sqlite").use { input ->
                 file.outputStream().use { output ->
                     input.copyTo(output)
                 }
             }
+        }
+
+        if (!file.exists() || file.length() == 0L) {
+            throw IllegalStateException(
+                "O arquivo bible.sqlite não foi encontrado nos assets."
+            )
         }
 
         return SQLiteDatabase.openDatabase(
@@ -215,13 +221,7 @@ fun PalavraDeVidaApp(prefs: SharedPreferences) {
     }
 
     val tabs = listOf("Início", "Bíblia", "Estudos", "Biblioteca")
-
-    val icons = listOf(
-        Icons.Default.Home,
-        Icons.Default.MenuBook,
-        Icons.Default.School,
-        Icons.Default.Bookmark
-    )
+    val symbols = listOf("⌂", "▤", "✎", "▣")
 
     Scaffold(
         containerColor = Navy,
@@ -232,7 +232,11 @@ fun PalavraDeVidaApp(prefs: SharedPreferences) {
                         selected = page == title,
                         onClick = { page = title },
                         icon = {
-                            Icon(icons[index], contentDescription = title)
+                            Text(
+                                symbols[index],
+                                fontSize = 22.sp,
+                                color = if (page == title) Gold else Muted
+                            )
                         },
                         label = { Text(title) },
                         colors = NavigationBarItemDefaults.colors(
@@ -347,24 +351,26 @@ fun BibleScreen() {
     var chapters by remember { mutableStateOf<List<Int>>(emptyList()) }
     var verses by remember { mutableStateOf<List<BibleVerse>>(emptyList()) }
 
-    var selectedBookId by remember { mutableIntStateOf(-1) }
-    var selectedChapter by remember { mutableIntStateOf(1) }
+    var selectedBookId by remember { mutableStateOf(-1) }
+    var selectedChapter by remember { mutableStateOf(1) }
 
     var booksLoading by remember { mutableStateOf(true) }
     var chapterLoading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var chapterMenuOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         try {
             books = BibleDatabase.getBooks(context)
+
             if (books.isNotEmpty()) {
                 selectedBookId = books.first().id
             } else {
                 error = "Nenhum livro foi encontrado no banco bíblico."
             }
         } catch (e: Exception) {
-            error = "Não foi possível abrir a Bíblia. Verifique se o banco foi incluído no APK."
+            error = "Erro ao abrir a Bíblia: ${e.message}"
         } finally {
             booksLoading = false
         }
@@ -377,7 +383,8 @@ fun BibleScreen() {
                 chapters = BibleDatabase.getChapters(context, selectedBookId)
                 selectedChapter = chapters.firstOrNull() ?: 1
             } catch (e: Exception) {
-                error = "Não foi possível carregar os capítulos."
+                error = "Erro ao carregar capítulos: ${e.message}"
+                chapters = emptyList()
             } finally {
                 chapterLoading = false
             }
@@ -395,7 +402,7 @@ fun BibleScreen() {
                 error = null
             } catch (e: Exception) {
                 verses = emptyList()
-                error = "Não foi possível carregar os versículos."
+                error = "Erro ao carregar versículos: ${e.message}"
             }
         }
     }
@@ -412,8 +419,8 @@ fun BibleScreen() {
         return
     }
 
-    if (error != null && books.isEmpty()) {
-        Text(error ?: "", color = Gold)
+    if (books.isEmpty()) {
+        Text(error ?: "Não foi possível carregar os livros.", color = Gold)
         return
     }
 
@@ -424,7 +431,7 @@ fun BibleScreen() {
         ) {
             Text(selectedBook?.name ?: "Escolher livro")
             Spacer(Modifier.width(8.dp))
-            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+            Text("▼")
         }
 
         DropdownMenu(
@@ -479,38 +486,31 @@ fun BibleScreen() {
     if (chapters.isNotEmpty()) {
         Text("Escolha o capítulo", color = Muted)
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            var chapterMenuOpen by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(onClick = { chapterMenuOpen = true }) {
+                Text("Capítulo $selectedChapter")
+                Text(" ▼")
+            }
 
-            Box {
-                OutlinedButton(onClick = { chapterMenuOpen = true }) {
-                    Text("Capítulo $selectedChapter")
-                    Icon(Icons.Default.ArrowDropDown, contentDescription = null)
-                }
-
-                DropdownMenu(
-                    expanded = chapterMenuOpen,
-                    onDismissRequest = { chapterMenuOpen = false },
-                    modifier = Modifier.heightIn(max = 350.dp)
-                ) {
-                    chapters.forEach { chapter ->
-                        DropdownMenuItem(
-                            text = { Text(chapter.toString()) },
-                            onClick = {
-                                selectedChapter = chapter
-                                chapterMenuOpen = false
-                            }
-                        )
-                    }
+            DropdownMenu(
+                expanded = chapterMenuOpen,
+                onDismissRequest = { chapterMenuOpen = false },
+                modifier = Modifier.heightIn(max = 350.dp)
+            ) {
+                chapters.forEach { chapter ->
+                    DropdownMenuItem(
+                        text = { Text(chapter.toString()) },
+                        onClick = {
+                            selectedChapter = chapter
+                            chapterMenuOpen = false
+                        }
+                    )
                 }
             }
         }
     }
 
-    Divider(color = Gold.copy(alpha = 0.4f))
+    HorizontalDivider(color = Gold.copy(alpha = 0.4f))
 
     Text(
         "${selectedBook?.name ?: ""} $selectedChapter",
@@ -544,7 +544,9 @@ fun BibleScreen() {
                     verse.text,
                     color = Cream,
                     fontSize = 17.sp,
-                    lineHeight = 27.sp
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        lineHeight = 27.sp
+                    )
                 )
             }
         }
@@ -655,10 +657,12 @@ fun DevotionalScreen() {
             Spacer(Modifier.height(12.dp))
             Text(
                 "A confiança em Deus não depende da ausência de dificuldades. " +
-                "Ela nasce do conhecimento de Seu caráter e de Sua Palavra.",
+                    "Ela nasce do conhecimento de Seu caráter e de Sua Palavra.",
                 color = Cream,
                 fontSize = 16.sp,
-                lineHeight = 25.sp
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    lineHeight = 25.sp
+                )
             )
             Spacer(Modifier.height(12.dp))
             Text("Leia: Provérbios 3:5-6", color = Gold)
