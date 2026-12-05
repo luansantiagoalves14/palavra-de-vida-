@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -580,17 +582,159 @@ fun CharactersScreen() {
         "Paulo" to "Apóstolo que anunciou o evangelho entre os gentios e escreveu cartas às igrejas."
     ).forEach { (n,d) -> ActionCard(n,d) {} }
 }
+
+data class BibleDictionaryEntry(
+    val word: String,
+    val meaning: String,
+    val biblicalMeaning: String,
+    val references: String,
+    val original: String = ""
+)
+
 @Composable
 fun DictionaryScreen() {
-    PageTitle("Dicionário bíblico", "Termos essenciais para a leitura.")
-    listOf("Aliança" to "Compromisso ou vínculo estabelecido; na Bíblia, Deus estabelece alianças com seu povo.",
-        "Graça" to "Favor de Deus concedido sem que seja adquirido por mérito humano.",
-        "Evangelho" to "Boa notícia; no Novo Testamento, a mensagem de Jesus Cristo.",
-        "Redenção" to "Libertação ou resgate; tema relacionado à obra salvadora de Deus.",
-        "Justificação" to "Ato de declarar justo; termo central no ensino apostólico sobre a salvação.",
-        "Santificação" to "Consagração a Deus e processo de crescimento em uma vida santa."
-    ).forEach { (w,m) -> ActionCard(w,m) {} }
+    val entries = remember {
+        listOf(
+            BibleDictionaryEntry("Aliança", "Pacto ou compromisso solene.",
+                "Relação estabelecida por Deus com pessoas ou com seu povo, envolvendo promessas e responsabilidades.",
+                "Gênesis 9:8-17; Gênesis 17:1-8; Jeremias 31:31-34", "Hebraico: berit"),
+            BibleDictionaryEntry("Amém", "Expressão de confirmação e concordância.",
+                "Declara que algo é verdadeiro ou digno de confiança. Também aparece como resposta de fé e louvor.",
+                "Números 5:22; Deuteronômio 27:15-26; Apocalipse 3:14", "Hebraico: amen"),
+            BibleDictionaryEntry("Apóstolo", "Enviado ou representante com uma missão.",
+                "No Novo Testamento, designa especialmente aqueles enviados por Jesus para testemunhar e anunciar o Evangelho.",
+                "Marcos 3:13-19; Atos 1:21-26; Efésios 2:20", "Grego: apostolos"),
+            BibleDictionaryEntry("Arrependimento", "Mudança de pensamento e atitude.",
+                "Envolve reconhecer o pecado, voltar-se para Deus e abandonar o caminho errado.",
+                "Isaías 55:6-7; Atos 3:19; 2 Coríntios 7:10", "Grego: metanoia"),
+            BibleDictionaryEntry("Bênção", "Benefício, favor ou dádiva.",
+                "Pode indicar o favor de Deus, sua proteção e os benefícios concedidos às pessoas.",
+                "Gênesis 12:2-3; Números 6:22-27; Efésios 1:3"),
+            BibleDictionaryEntry("Carne", "Corpo ou natureza humana, conforme o contexto.",
+                "Em alguns textos, representa a fragilidade humana ou a inclinação contrária à vontade de Deus.",
+                "Gênesis 6:3; João 1:14; Gálatas 5:16-17", "Grego: sarx"),
+            BibleDictionaryEntry("Concerto", "Acordo ou pacto.",
+                "Em traduções bíblicas antigas, pode ser usado com o sentido de aliança estabelecida por Deus.",
+                "Êxodo 24:7-8; Salmos 105:8-10"),
+            BibleDictionaryEntry("Discípulo", "Aluno ou aprendiz de um mestre.",
+                "Pessoa que segue os ensinamentos de Jesus e aprende a viver conforme sua Palavra.",
+                "Mateus 16:24; João 8:31; Lucas 14:26-27", "Grego: mathetes"),
+            BibleDictionaryEntry("Evangelho", "Boa notícia.",
+                "Mensagem sobre Jesus Cristo, sua morte e ressurreição e a salvação oferecida por meio dele.",
+                "Marcos 1:1; Romanos 1:16; 1 Coríntios 15:1-4", "Grego: euangelion"),
+            BibleDictionaryEntry("Fé", "Confiança, fidelidade ou convicção.",
+                "Confiança em Deus e em sua Palavra, que se manifesta também na fidelidade e na obediência.",
+                "Habacuque 2:4; Romanos 10:17; Hebreus 11:1-6", "Grego: pistis"),
+            BibleDictionaryEntry("Graça", "Favor concedido sem que seja merecido.",
+                "A bondade de Deus concedida ao ser humano. No ensino cristão, está relacionada à salvação em Cristo.",
+                "Romanos 3:23-24; Efésios 2:8-9; Tito 2:11", "Grego: charis"),
+            BibleDictionaryEntry("Justificação", "Ato de declarar alguém justo.",
+                "Na doutrina de Paulo, é a declaração de justiça concedida por Deus mediante a fé em Jesus Cristo.",
+                "Romanos 3:21-28; Romanos 5:1; Gálatas 2:16", "Grego: dikaiosis"),
+            BibleDictionaryEntry("Misericórdia", "Compaixão diante da necessidade ou sofrimento.",
+                "Descreve a compaixão e a bondade de Deus para com os seres humanos.",
+                "Êxodo 34:6-7; Salmos 103:8-13; Lucas 6:36",
+                "Hebraico: rachamim; Grego: eleos"),
+            BibleDictionaryEntry("Pecado", "Transgressão da vontade ou da lei de Deus.",
+                "Abrange ações, atitudes e condições humanas contrárias à santidade e à vontade divina.",
+                "Gênesis 4:7; Romanos 3:23; 1 João 3:4",
+                "Hebraico: chattat; Grego: hamartia"),
+            BibleDictionaryEntry("Redenção", "Libertação ou resgate.",
+                "A libertação do pecado por meio da obra de Jesus Cristo, apresentada como resgate.",
+                "Efésios 1:7; Colossenses 1:13-14; 1 Pedro 1:18-19", "Grego: apolytrosis"),
+            BibleDictionaryEntry("Santificação", "Ato de separar ou consagrar para Deus.",
+                "Processo de crescimento na santidade e dedicação a Deus, pela ação do Espírito Santo.",
+                "João 17:17; Romanos 6:19-22; 1 Tessalonicenses 4:3", "Grego: hagiasmos"),
+            BibleDictionaryEntry("Justiça", "Retidão e conformidade com o que é correto.",
+                "Pode indicar a justiça de Deus, sua retidão e a vida justa que ele requer de seu povo.",
+                "Salmos 89:14; Mateus 5:6; Romanos 1:17",
+                "Hebraico: tsedeq; Grego: dikaiosyne"),
+            BibleDictionaryEntry("Testemunho", "Declaração ou relato de algo conhecido.",
+                "Pode se referir ao testemunho sobre Deus, sobre sua obra e sobre Jesus Cristo.",
+                "João 1; Atos 1:8; Apocalipse 12:11"),
+            BibleDictionaryEntry("Unção", "Ato de ungir com óleo.",
+                "No contexto bíblico, podia indicar consagração para uma função. Também aparece em linguagem relacionada à ação do Espírito Santo.",
+                "Êxodo 29:7; 1 Samuel 16:13; 1 João 2:20,27"),
+            BibleDictionaryEntry("Verbo", "Palavra ou expressão.",
+                "No início do Evangelho de João, identifica Jesus Cristo como aquele que estava com Deus e era Deus.",
+                "João 1:1-3,14", "Grego: Logos")
+        ).sortedBy { it.word }
+    }
+
+    var search by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf<BibleDictionaryEntry?>(null) }
+
+    PageTitle("Dicionário bíblico", "Consulte palavras e expressões das Escrituras.")
+
+    OutlinedTextField(
+        value = search,
+        onValueChange = {
+            search = it
+            selected = null
+        },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text("Pesquisar palavra ou significado") },
+        leadingIcon = {
+            Icon(Icons.Filled.Search, contentDescription = "Pesquisar")
+        },
+        singleLine = true
+    )
+
+    val filtered = entries.filter {
+        it.word.contains(search, ignoreCase = true) ||
+        it.meaning.contains(search, ignoreCase = true) ||
+        it.biblicalMeaning.contains(search, ignoreCase = true)
+    }
+
+    if (selected != null) {
+        val entry = selected!!
+
+        TextButton(onClick = { selected = null }) {
+            Text("← Voltar à lista", color = Gold)
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Panel)
+        ) {
+            Column(
+                Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(entry.word, color = Gold, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("Significado", color = Gold, fontWeight = FontWeight.Bold)
+                Text(entry.meaning, color = Cream)
+                Text("Sentido bíblico", color = Gold, fontWeight = FontWeight.Bold)
+                Text(entry.biblicalMeaning, color = Cream)
+                Text("Referências bíblicas", color = Gold, fontWeight = FontWeight.Bold)
+                Text(entry.references, color = Cream)
+                if (entry.original.isNotBlank()) {
+                    Text("Idioma original", color = Gold, fontWeight = FontWeight.Bold)
+                    Text(entry.original, color = Cream)
+                }
+            }
+        }
+    } else {
+        Text("${filtered.size} verbetes encontrados", color = Muted)
+        filtered.forEach { entry ->
+            Card(
+                modifier = Modifier.fillMaxWidth().clickable { selected = entry },
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(entry.word, color = Gold, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(entry.meaning, color = Cream)
+                    Text("Consultar definição →", color = Muted, fontSize = 13.sp)
+                }
+            }
+        }
+        if (filtered.isEmpty()) Text("Nenhuma palavra encontrada.", color = Muted)
+    }
 }
+
 @Composable
 fun SongsScreen() {
     PageTitle("Harpa Cristã e corinhos", "Catálogo inicial e acessibilidade.")
