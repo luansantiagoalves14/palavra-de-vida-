@@ -1,4 +1,3 @@
-
 name: Construir APK - Palavra de Vida
 
 on:
@@ -10,18 +9,29 @@ on:
 jobs:
   construir:
     runs-on: ubuntu-latest
-
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      - name: Preparar banco bíblico
+      - name: Baixar bancos bíblicos autorizados
         run: |
           mkdir -p app/src/main/assets
+
           curl -L --fail --retry 3 \
             "https://raw.githubusercontent.com/Projeto-Euaggelion/biblia.publica/main/versoes/alm1911/sql/alm1911.sqlite" \
             -o app/src/main/assets/bible.sqlite
+
+          curl -L --fail --retry 3 \
+            "https://raw.githubusercontent.com/Projeto-Euaggelion/biblia.publica/main/versoes/blivre/sql/blivre.sqlite" \
+            -o app/src/main/assets/blivre.sqlite
+
+          curl -L --fail --retry 3 \
+            "https://raw.githubusercontent.com/Projeto-Euaggelion/biblia.publica/main/versoes/nva/sql/nva.sqlite" \
+            -o app/src/main/assets/nva.sqlite
+
           test -s app/src/main/assets/bible.sqlite
+          test -s app/src/main/assets/blivre.sqlite
+          test -s app/src/main/assets/nva.sqlite
 
       - name: Configurar Java
         uses: actions/setup-java@v5
