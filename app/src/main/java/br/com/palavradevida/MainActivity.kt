@@ -209,6 +209,48 @@ fun PalavraDeVidaApp(prefs: android.content.SharedPreferences) {
         )
     }
 
+    // Uma única base de memória é compartilhada pelos dois modos do Emanuel.
+    val context = LocalContext.current
+    val emanuelMemory = remember(context) { EmanuelMemory(context) }
+    val memoryContext: () -> String = {
+        emanuelMemory.recallAll()
+            .take(30)
+            .joinToString("\n") { "${it.category} | ${it.key}: ${it.value}" }
+    }
+
+    // As chaves ficam vazias por segurança. Não coloque chaves secretas dentro do APK.
+    // A configuração de um servidor seguro é necessária para ativar o modo online.
+    val emanuelOnline = remember(emanuelMemory) {
+        EmanuelOnline(
+            openAiApiKey = "",
+            xAiApiKey = "",
+            memoryContext = memoryContext
+        )
+    }
+    // O modelo local precisa estar instalado e executando no endpoint local esperado
+    // pelo EmanuelOffline. Apenas criar este objeto não instala o modelo.
+    val emanuelOffline = remember(emanuelMemory) {
+        EmanuelOffline(
+            model = "modelo-local",
+            memoryContext = memoryContext
+        )
+    }
+    val connectionMonitor = remember(context) { Emanuel(context) }
+    var emanuelMode by remember {
+        mutableStateOf(connectionMonitor.getMode())
+    }
+
+    DisposableEffect(connectionMonitor, emanuelOnline, emanuelOffline, emanuelMemory) {
+        connectionMonitor.onModeChanged = { newMode -> emanuelMode = newMode }
+        connectionMonitor.requestConnectionCheck()
+        onDispose {
+            connectionMonitor.close()
+            emanuelOnline.close()
+            emanuelOffline.close()
+            emanuelMemory.close()
+        }
+    }
+
     LaunchedEffect(note, favorites) {
         prefs.edit()
             .putString("note", note)
@@ -249,92 +291,118 @@ fun PalavraDeVidaApp(prefs: android.content.SharedPreferences) {
             }
         }
     ) { padding ->
-
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            when (page) {
-                "Início" -> {
-                    PageTitle("PALAVRA DE VIDA", "Alimente sua fé a cada dia.")
-
-                    ActionCard("Bíblia", "Leia em diferentes traduções e ouça os capítulos.") {
-                        page = "Bíblia"
-                    }
-
-                    ActionCard("Devocional diário", "Crie e organize suas próprias reflexões.") {
-                        page = "Devocional"
-                    }
-
-                    ActionCard("Estudos bíblicos", "Crie estudos e aprofunde o conteúdo com IA.") {
-                        page = "Estudos"
-                    }
-
-                    ActionCard("Harpa e corinhos", "Catálogo de cânticos e acessibilidade.") {
-                        page = "Cânticos"
-                    }
-
-                    ActionCard("Biblioteca", "Personagens, dicionário, anotações e favoritos.") {
-                        page = "Biblioteca"
-                    }
-
-                    ActionCard("Minhas anotações", "Consulte suas observações salvas.") {
-                        page = "Anotações"
-                    }
-
-                    ActionCard("Meus favoritos", "Consulte os versículos salvos.") {
-                        page = "Favoritos"
-                    }
-                }
-
-                "Bíblia" -> BibleScreen(favorites) { key ->
-                    favorites = if (key in favorites) favorites - key else favorites + key
-                }
-
-                "Estudos" -> PersonalContentScreen("Estudo", prefs)
-
-                "Biblioteca" -> {
-                    PageTitle("Biblioteca", "Explore conteúdos bíblicos.")
-
-                    ActionCard("Personagens bíblicos", "Histórias e ensinamentos.") {
-                        page = "Personagens"
-                    }
-
-                    ActionCard("Dicionário bíblico", "Hebraico, aramaico, grego e latim.") {
-                        page = "Dicionário"
-                    }
-
-                    ActionCard("Anotações", "Guarde suas observações.") {
-                        page = "Anotações"
-                    }
-
-                    ActionCard("Favoritos", "Seus versículos salvos.") {
-                        page = "Favoritos"
-                    }
-
-                    ActionCard("Harpa e corinhos", "Catálogo de cânticos.") {
-                        page = "Cânticos"
-                    }
-                }
-
-                "Devocional" -> PersonalContentScreen("Devocional", prefs)
-                "Anotações" -> NotesScreen(note) { note = it }
-                "Favoritos" -> FavoritesScreen(favorites) {
-                    favorites = favorites - it
-                }
-                "Personagens" -> CharactersScreen()
-                "Dicionário" -> DictionaryScreen()
-                "Cânticos" -> SongsScreen(prefs)
-                else -> PageTitle("Palavra de Vida", "Conteúdo em preparação.")
-            }
-
-            if (page != "Início" && page !in tabs) {
-                TextButton(onClick = { page = "Início" }) {
+        if (page == "Emanuel") {
+            // O chat ocupa a área inteira: não o coloque dentro de verticalScroll,
+            // pois EmanuelChat já possui sua própria lista rolável.
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                EmanuelChat(
+                    online = emanuelOnline,
+                    offline = emanuelOffline,
+                    mode = emanuelMode,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = { page = "Início" },
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                ) {
                     Text("← Voltar ao início", color = Gold)
+                }
+            }
+        } else {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                when (page) {
+                    "Início" -> {
+                        PageTitle("PALAVRA DE VIDA", "Alimente sua fé a cada dia.")
+
+                        ActionCard("Emanuel", "Converse sobre a Bíblia, estudos e outros assuntos.") {
+                            page = "Emanuel"
+                        }
+
+                        ActionCard("Bíblia", "Leia em diferentes traduções e ouça os capítulos.") {
+                            page = "Bíblia"
+                        }
+
+                        ActionCard("Devocional diário", "Crie e organize suas próprias reflexões.") {
+                            page = "Devocional"
+                        }
+
+                        ActionCard("Estudos bíblicos", "Crie estudos e aprofunde o conteúdo com IA.") {
+                            page = "Estudos"
+                        }
+
+                        ActionCard("Harpa e corinhos", "Catálogo de cânticos e acessibilidade.") {
+                            page = "Cânticos"
+                        }
+
+                        ActionCard("Biblioteca", "Personagens, dicionário, anotações e favoritos.") {
+                            page = "Biblioteca"
+                        }
+
+                        ActionCard("Minhas anotações", "Consulte suas observações salvas.") {
+                            page = "Anotações"
+                        }
+
+                        ActionCard("Meus favoritos", "Consulte os versículos salvos.") {
+                            page = "Favoritos"
+                        }
+                    }
+
+                    "Bíblia" -> BibleScreen(favorites) { key ->
+                        favorites = if (key in favorites) favorites - key else favorites + key
+                    }
+
+                    "Estudos" -> PersonalContentScreen("Estudo", prefs)
+
+                    "Biblioteca" -> {
+                        PageTitle("Biblioteca", "Explore conteúdos bíblicos.")
+
+                        ActionCard("Personagens bíblicos", "Histórias e ensinamentos.") {
+                            page = "Personagens"
+                        }
+
+                        ActionCard("Dicionário bíblico", "Hebraico, aramaico, grego e latim.") {
+                            page = "Dicionário"
+                        }
+
+                        ActionCard("Anotações", "Guarde suas observações.") {
+                            page = "Anotações"
+                        }
+
+                        ActionCard("Favoritos", "Seus versículos salvos.") {
+                            page = "Favoritos"
+                        }
+
+                        ActionCard("Harpa e corinhos", "Catálogo de cânticos.") {
+                            page = "Cânticos"
+                        }
+                    }
+
+                    "Devocional" -> PersonalContentScreen("Devocional", prefs)
+                    "Anotações" -> NotesScreen(note) { note = it }
+                    "Favoritos" -> FavoritesScreen(favorites) {
+                        favorites = favorites - it
+                    }
+                    "Personagens" -> CharactersScreen()
+                    "Dicionário" -> DictionaryScreen()
+                    "Cânticos" -> SongsScreen(prefs)
+                    else -> PageTitle("Palavra de Vida", "Conteúdo em preparação.")
+                }
+
+                if (page != "Início" && page !in tabs) {
+                    TextButton(onClick = { page = "Início" }) {
+                        Text("← Voltar ao início", color = Gold)
+                    }
                 }
             }
         }
