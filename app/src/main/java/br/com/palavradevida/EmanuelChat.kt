@@ -1,4 +1,3 @@
-
 package br.com.palavradevida
 
 import androidx.compose.foundation.background
@@ -16,7 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class EmanuelChatMessage(
     val text: String,
@@ -28,15 +29,18 @@ fun EmanuelChat(
     online: EmanuelOnline,
     offline: EmanuelOffline,
     mode: EmanuelMode,
+    memory: EmanuelMemory,
     modifier: Modifier = Modifier
 ) {
-    val messages = remember {
+    val messages = remember(memory) {
         mutableStateListOf<EmanuelChatMessage>()
     }
 
     var input by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var historyLoaded by remember(memory) { mutableStateOf(false) }
+    var messageSequence by remember { mutableStateOf(0L) }
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -46,30 +50,91 @@ fun EmanuelChat(
     val gold = Color(0xFFD9B66F)
     val cream = Color(0xFFF2EBDD)
 
+    // Recupera o histórico salvo no banco compartilhado pelos dois modos.
+    LaunchedEffect(memory) {
+        historyLoaded = false
+
+        try {
+            val savedMessages = withContext(Dispatchers.IO) {
+                memory.recallByCategory("chat")
+            }
+
+            messages.clear()
+
+            savedMessages
+                .sortedBy { it.key }
+                .forEach { entry ->
+                    val separator = entry.value.indexOf('\n')
+
+                    if (separator > 0) {
+                        val role = entry.value.substring(0, separator)
+                        val messageText = entry.value.substring(separator + 1)
+
+                        if (messageText.isNotBlank() && (role == "USER" || role == "EMANUEL")) {
+                            messages.add(
+                                EmanuelChatMessage(
+                                    text = messageText,
+                                    isUser = role == "USER"
+                                )
+                            )
+                        }
+                    }
+                }
+
+            historyLoaded = true
+
+            if (messages.isNotEmpty()) {
+                listState.animateScrollToItem(messages.lastIndex)
+            }
+        } catch (exception: Exception) {
+            error = "Não foi possível recuperar a conversa: ${exception.message ?: "erro de memória"}"
+            historyLoaded = true
+        }
+    }
+
+    fun saveMessage(role: String, text: String) {
+        messageSequence++
+        val key = "chat_${System.currentTimeMillis()}_${messageSequence.toString().padStart(4, '0')}"
+        memory.remember(
+            key = key,
+            value = "$role\n$text",
+            category = "chat"
+        )
+    }
+
     fun sendMessage() {
         val text = input.trim()
 
-        if (text.isEmpty() || loading) return
+        if (text.isEmpty() || loading || !historyLoaded) return
 
         messages.add(EmanuelChatMessage(text, true))
+        saveMessage("USER", text)
+
         input = ""
         loading = true
         error = ""
 
         val callback: (String) -> Unit = { response ->
-            messages.add(EmanuelChatMessage(response, false))
-            loading = false
-
             scope.launch {
-                listState.animateScrollToItem(
-                    messages.lastIndex
-                )
+                try {
+                    saveMessage("EMANUEL", response)
+                    messages.add(EmanuelChatMessage(response, false))
+
+                    listState.animateScrollToItem(messages.lastIndex)
+                } catch (exception: Exception) {
+                    error = "A resposta chegou, mas não foi possível salvá-la na memória."
+                    messages.add(EmanuelChatMessage(response, false))
+                } finally {
+                    loading = false
+                }
             }
         }
 
         val errorCallback: (String) -> Unit = { message ->
-            error = message
-            loading = false
+            scope.launch {
+                error = message
+                loading = false
+            }
         }
 
         when (mode) {
@@ -91,9 +156,9 @@ fun EmanuelChat(
         }
 
         scope.launch {
-            listState.animateScrollToItem(
-                messages.lastIndex
-            )
+            if (messages.isNotEmpty()) {
+                listState.animateScrollToItem(messages.lastIndex)
+            }
         }
     }
 
@@ -104,7 +169,6 @@ fun EmanuelChat(
     ) {
 
         // Cabeçalho
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -123,7 +187,7 @@ fun EmanuelChat(
 
                 Text(
                     text = when (mode) {
-                        EmanuelMode.ONLINE -> "Online • GPT-6 + Grok"
+                        EmanuelMode.ONLINE -> "Online • IA em nuvem"
                         EmanuelMode.OFFLINE -> "Offline • Modelo local"
                     },
                     color = cream.copy(alpha = 0.7f),
@@ -139,10 +203,7 @@ fun EmanuelChat(
                     Color(0xFF51401D)
             ) {
                 Text(
-                    text = if (mode == EmanuelMode.ONLINE)
-                        "ONLINE"
-                    else
-                        "OFFLINE",
+                    text = if (mode == EmanuelMode.ONLINE) "ONLINE" else "OFFLINE",
                     color = cream,
                     modifier = Modifier.padding(
                         horizontal = 12.dp,
@@ -154,7 +215,6 @@ fun EmanuelChat(
         }
 
         // Conversa
-
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -164,8 +224,15 @@ fun EmanuelChat(
             contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-
-            if (messages.isEmpty()) {
+            if (!historyLoaded) {
+                item {
+                    Text(
+                        text = "Carregando memória...",
+                        color = gold,
+                        modifier = Modifier.padding(top = 24.dp)
+                    )
+                }
+            } else if (messages.isEmpty()) {
                 item {
                     Column(
                         modifier = Modifier
@@ -228,7 +295,6 @@ fun EmanuelChat(
         }
 
         // Erros
-
         if (error.isNotEmpty()) {
             Text(
                 text = error,
@@ -242,7 +308,6 @@ fun EmanuelChat(
         }
 
         // Campo de mensagem
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -250,7 +315,6 @@ fun EmanuelChat(
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
@@ -258,7 +322,7 @@ fun EmanuelChat(
                 placeholder = {
                     Text("Converse com Emanuel...")
                 },
-                enabled = !loading,
+                enabled = !loading && historyLoaded,
                 shape = RoundedCornerShape(24.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = cream,
@@ -276,12 +340,12 @@ fun EmanuelChat(
 
             IconButton(
                 onClick = { sendMessage() },
-                enabled = input.isNotBlank() && !loading
+                enabled = input.isNotBlank() && !loading && historyLoaded
             ) {
                 Icon(
                     imageVector = Icons.Default.Send,
                     contentDescription = "Enviar mensagem",
-                    tint = if (input.isNotBlank() && !loading)
+                    tint = if (input.isNotBlank() && !loading && historyLoaded)
                         gold
                     else
                         Color.Gray
