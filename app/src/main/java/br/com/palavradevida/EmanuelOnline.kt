@@ -1,4 +1,3 @@
-
 package br.com.palavradevida
 
 import android.os.Handler
@@ -11,12 +10,24 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class EmanuelOnline(
-    private val openAiApiKey: String,
-    private val xAiApiKey: String,
+    openAiApiKey: String,
+    xAiApiKey: String,
     private val openAiModel: String = "gpt-6-astra",
     private val grokModel: String = "grok-4.6",
     private val memoryContext: () -> String = { "" }
 ) {
+
+    @Volatile
+    private var openAiKey = openAiApiKey.trim()
+
+    @Volatile
+    private var xAiKey = xAiApiKey.trim()
+
+    private val executor = Executors.newFixedThreadPool(3)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var closed = false
 
     companion object {
         private const val OPENAI_URL =
@@ -26,61 +37,14 @@ class EmanuelOnline(
             "https://api.x.ai/v1/chat/completions"
     }
 
-    private val executor = Executors.newFixedThreadPool(3)
-    private val mainHandler = Handler(Looper.getMainLooper())
+    fun setApiKeys(openAiKey: String, xAiKey: String) {
+        this.openAiKey = openAiKey.trim()
+        this.xAiKey = xAiKey.trim()
+    }
 
-    private val conversation = mutableListOf<JSONObject>()
-
-    @Volatile
-    private var closed = false
-
-    private val gptInstructions = """
-        Você é Emanuel, uma inteligência artificial de personalidade
-        masculina, natural, inteligente, respeitosa e conversadora.
-
-        Sua função principal é conversar com o usuário sobre a Bíblia,
-        versículos, estudos, teologia, doutrinas e assuntos gerais.
-
-        Você é responsável pela conversa natural e pela resposta final.
-
-        Você trabalha em conjunto com o modelo Grok da xAI.
-        O Grok realiza análises técnicas aprofundadas.
-        Você deve considerar a análise dele antes de responder.
-
-        Regras:
-        - Converse naturalmente.
-        - Não invente informações ou referências bíblicas.
-        - Diferencie Escritura, interpretação e opinião.
-        - Considere o contexto dos versículos.
-        - Não concorde automaticamente com o usuário.
-        - Seja claro e honesto sobre incertezas.
-        - Não mencione detalhes internos da arquitetura.
-        - Entregue uma resposta única e coerente.
-    """.trimIndent()
-
-    private val grokInstructions = """
-        Você é o especialista técnico que trabalha junto com Emanuel.
-
-        Sua função é aprofundar tecnicamente as perguntas do usuário.
-
-        Especialidades:
-        - Teologia e hermenêutica.
-        - Hebraico bíblico.
-        - Grego koiné.
-        - Aramaico bíblico.
-        - Etimologia e significado de palavras.
-        - Contexto histórico e cultural.
-        - Arqueologia e geografia bíblica.
-        - Análise textual e doutrinária.
-
-        Regras:
-        - Seja rigoroso e detalhado.
-        - Não invente fontes ou informações.
-        - Informe quando houver divergências acadêmicas.
-        - Diferencie evidência histórica de interpretação.
-        - Não invente significados de palavras originais.
-        - Produza uma análise que ajude Emanuel a responder.
-    """.trimIndent()
+    fun hasApiKeys(): Boolean {
+        return openAiKey.isNotBlank() && xAiKey.isNotBlank()
+    }
 
     fun sendMessage(
         message: String,
@@ -88,7 +52,14 @@ class EmanuelOnline(
         onError: (String) -> Unit
     ) {
         if (closed) {
-            onMain { onError("Emanuel está fechado.") }
+            onError("Emanuel online está fechado.")
+            return
+        }
+
+        if (!hasApiKeys()) {
+            onMain {
+                onError("Configure as duas chaves de API nas configurações.")
+            }
             return
         }
 
@@ -97,58 +68,69 @@ class EmanuelOnline(
             return
         }
 
-        if (openAiApiKey.isBlank() || xAiApiKey.isBlank()) {
-            onMain {
-                onError("As duas chaves de API precisam estar configuradas.")
-            }
-            return
-        }
-
         executor.execute {
             try {
                 val memory = memoryContext()
 
-                val history = synchronized(conversation) {
-                    JSONArray().apply {
-                        conversation.forEach {
-                            put(JSONObject(it.toString()))
-                        }
-                    }
-                }
+                val identity = """
+                    Você é Emanuel, uma inteligência artificial natural,
+                    inteligente, respeitosa e conversadora.
+
+                    Especialidade principal: Bíblia, teologia,
+                    hermenêutica e história bíblica.
+
+                    Também responda sobre ciência, matemática,
+                    história e tecnologia.
+
+                    Regras:
+                    - Não invente fatos ou referências bíblicas.
+                    - Diferencie Escritura, interpretação e opinião.
+                    - Não concorde automaticamente com o usuário.
+                    - Admita erros e corrija informações.
+                    - Seja honesto sobre incertezas.
+                    - Responda em português quando o usuário usar português.
+                """.trimIndent()
 
                 val gptMessages = JSONArray()
                     .put(
                         JSONObject()
                             .put("role", "system")
-                            .put("content", gptInstructions)
+                            .put("content", identity)
                     )
-
-                if (memory.isNotBlank()) {
-                    gptMessages.put(
+                    .put(
                         JSONObject()
-                            .put("role", "system")
+                            .put(
+                                "role",
+                                "system"
+                            )
                             .put(
                                 "content",
-                                "Memória compartilhada:\n$memory"
+                                "Memória de longo prazo:\n$memory"
                             )
                     )
-                }
-
-                for (i in 0 until history.length()) {
-                    gptMessages.put(history.getJSONObject(i))
-                }
-
-                gptMessages.put(
-                    JSONObject()
-                        .put("role", "user")
-                        .put("content", message)
-                )
+                    .put(
+                        JSONObject()
+                            .put("role", "user")
+                            .put("content", message)
+                    )
 
                 val grokMessages = JSONArray()
                     .put(
                         JSONObject()
-                            .put("role", "system")
-                            .put("content", grokInstructions)
+                            .put(
+                                "role",
+                                "system"
+                            )
+                            .put(
+                                "content",
+                                """
+                                Você é o analista técnico de Emanuel.
+                                Analise cuidadosamente as perguntas.
+                                Especialidades: teologia, idiomas bíblicos,
+                                história, ciência e análise textual.
+                                Não invente fontes nem informações.
+                                """.trimIndent()
+                            )
                     )
                     .put(
                         JSONObject()
@@ -159,23 +141,21 @@ class EmanuelOnline(
                             .put(
                                 "content",
                                 """
-                                Pergunta do usuário:
+                                Pergunta e contexto:
                                 $message
 
-                                Memória compartilhada:
+                                Memória:
                                 $memory
 
-                                Analise tecnicamente a pergunta.
+                                Faça uma análise técnica.
                                 """.trimIndent()
                             )
                     )
 
-                // GPT-6 e Grok trabalham simultaneamente.
-
                 val gptFuture = executor.submit<String> {
                     requestModel(
                         OPENAI_URL,
-                        openAiApiKey,
+                        openAiKey,
                         openAiModel,
                         gptMessages
                     )
@@ -184,7 +164,7 @@ class EmanuelOnline(
                 val grokFuture = executor.submit<String> {
                     requestModel(
                         GROK_URL,
-                        xAiApiKey,
+                        xAiKey,
                         grokModel,
                         grokMessages
                     )
@@ -193,13 +173,11 @@ class EmanuelOnline(
                 val gptDraft = gptFuture.get(180, TimeUnit.SECONDS)
                 val grokAnalysis = grokFuture.get(180, TimeUnit.SECONDS)
 
-                // GPT-6 integra as duas análises e produz a resposta final.
-
                 val finalMessages = JSONArray()
                     .put(
                         JSONObject()
                             .put("role", "system")
-                            .put("content", gptInstructions)
+                            .put("content", identity)
                     )
                     .put(
                         JSONObject()
@@ -213,45 +191,29 @@ class EmanuelOnline(
                                 Pergunta original:
                                 $message
 
-                                Primeira resposta do GPT-6:
+                                Análise inicial:
                                 $gptDraft
 
-                                Análise técnica do Grok:
+                                Análise técnica:
                                 $grokAnalysis
 
-                                Memória compartilhada:
+                                Memória:
                                 $memory
 
-                                Agora produza a resposta final do Emanuel.
-
-                                Integre as informações relevantes dos dois
-                                modelos. Corrija possíveis inconsistências.
-                                Não invente fatos para resolver divergências.
-                                Responda naturalmente ao usuário.
+                                Produza a resposta final de Emanuel.
+                                Integre as análises relevantes.
+                                Corrija possíveis inconsistências.
+                                Não invente informações.
                                 """.trimIndent()
                             )
                     )
 
                 val finalAnswer = requestModel(
                     OPENAI_URL,
-                    openAiApiKey,
+                    openAiKey,
                     openAiModel,
                     finalMessages
                 )
-
-                synchronized(conversation) {
-                    conversation.add(
-                        JSONObject()
-                            .put("role", "user")
-                            .put("content", message)
-                    )
-
-                    conversation.add(
-                        JSONObject()
-                            .put("role", "assistant")
-                            .put("content", finalAnswer)
-                    )
-                }
 
                 onMain {
                     onResponse(finalAnswer)
@@ -262,7 +224,7 @@ class EmanuelOnline(
                     onError(
                         error.cause?.message
                             ?: error.message
-                            ?: "Falha na comunicação com os modelos."
+                            ?: "Falha na comunicação com as APIs."
                     )
                 }
             }
@@ -306,27 +268,21 @@ class EmanuelOnline(
 
             val status = connection.responseCode
 
-            val stream =
+            val responseText = (
                 if (status in 200..299) {
                     connection.inputStream
                 } else {
                     connection.errorStream
                 }
-
-            val responseText = stream
-                ?.bufferedReader()
-                ?.use { it.readText() }
-                .orEmpty()
+            )?.bufferedReader()?.use { it.readText() }.orEmpty()
 
             if (status !in 200..299) {
-                throw Exception(
-                    "Erro HTTP $status no modelo $model: $responseText"
-                )
+                throw Exception("Erro HTTP $status ($model): $responseText")
             }
 
-            val response = JSONObject(responseText)
+            val json = JSONObject(responseText)
 
-            val content = response
+            val content = json
                 .getJSONArray("choices")
                 .getJSONObject(0)
                 .getJSONObject("message")
@@ -337,8 +293,11 @@ class EmanuelOnline(
                 is JSONArray -> {
                     buildString {
                         for (i in 0 until content.length()) {
-                            val item = content.optJSONObject(i)
-                            append(item?.optString("text", "").orEmpty())
+                            append(
+                                content.optJSONObject(i)
+                                    ?.optString("text", "")
+                                    .orEmpty()
+                            )
                         }
                     }
                 }
@@ -346,9 +305,7 @@ class EmanuelOnline(
             }.trim()
 
             if (answer.isBlank()) {
-                throw Exception(
-                    "O modelo $model não retornou uma resposta válida."
-                )
+                throw Exception("O modelo $model retornou resposta vazia.")
             }
 
             return answer
@@ -359,29 +316,7 @@ class EmanuelOnline(
     }
 
     fun clearConversation() {
-        synchronized(conversation) {
-            conversation.clear()
-        }
-    }
-
-    fun exportConversation(): String {
-        synchronized(conversation) {
-            return JSONArray(conversation).toString()
-        }
-    }
-
-    fun importConversation(data: String) {
-        val imported = JSONArray(data)
-
-        synchronized(conversation) {
-            conversation.clear()
-
-            for (i in 0 until imported.length()) {
-                conversation.add(
-                    JSONObject(imported.getJSONObject(i).toString())
-                )
-            }
-        }
+        // O histórico central é administrado pelo EmanuelBrain.
     }
 
     private fun onMain(action: () -> Unit) {
@@ -393,9 +328,5 @@ class EmanuelOnline(
     fun close() {
         closed = true
         executor.shutdownNow()
-
-        synchronized(conversation) {
-            conversation.clear()
-        }
     }
 }
