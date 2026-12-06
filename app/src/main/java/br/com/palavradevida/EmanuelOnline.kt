@@ -1,49 +1,31 @@
+
 package br.com.palavradevida
 
 import android.os.Handler
 import android.os.Looper
-import org.json.JSONArray
+import android.text.Html
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 class EmanuelOnline(
-    openAiApiKey: String,
-    xAiApiKey: String,
-    private val openAiModel: String = "gpt-6-astra",
-    private val grokModel: String = "grok-4.6",
     private val memoryContext: () -> String = { "" }
 ) {
 
-    @Volatile
-    private var openAiKey = openAiApiKey.trim()
-
-    @Volatile
-    private var xAiKey = xAiApiKey.trim()
-
-    private val executor = Executors.newFixedThreadPool(3)
+    private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
     private var closed = false
 
     companion object {
-        private const val OPENAI_URL =
-            "https://api.openai.com/v1/chat/completions"
+        private const val SEARCH_URL =
+            "https://pt.wikipedia.org/w/api.php"
 
-        private const val GROK_URL =
-            "https://api.x.ai/v1/chat/completions"
-    }
-
-    fun setApiKeys(openAiKey: String, xAiKey: String) {
-        this.openAiKey = openAiKey.trim()
-        this.xAiKey = xAiKey.trim()
-    }
-
-    fun hasApiKeys(): Boolean {
-        return openAiKey.isNotBlank() && xAiKey.isNotBlank()
+        private const val USER_AGENT =
+            "PalavraDeVida-Emanuel/1.0 (Android)"
     }
 
     fun sendMessage(
@@ -56,272 +38,187 @@ class EmanuelOnline(
             return
         }
 
-        if (!hasApiKeys()) {
-            onMain {
-                onError("Configure as duas chaves de API nas configurações.")
-            }
-            return
-        }
-
         if (message.isBlank()) {
-            onMain { onError("Digite uma mensagem.") }
+            onMain {
+                onError("Digite uma pergunta.")
+            }
             return
         }
 
         executor.execute {
             try {
-                val memory = memoryContext()
-
-                val identity = """
-                    Você é Emanuel, uma inteligência artificial natural,
-                    inteligente, respeitosa e conversadora.
-
-                    Especialidade principal: Bíblia, teologia,
-                    hermenêutica e história bíblica.
-
-                    Também responda sobre ciência, matemática,
-                    história e tecnologia.
-
-                    Regras:
-                    - Não invente fatos ou referências bíblicas.
-                    - Diferencie Escritura, interpretação e opinião.
-                    - Não concorde automaticamente com o usuário.
-                    - Admita erros e corrija informações.
-                    - Seja honesto sobre incertezas.
-                    - Responda em português quando o usuário usar português.
-                """.trimIndent()
-
-                val gptMessages = JSONArray()
-                    .put(
-                        JSONObject()
-                            .put("role", "system")
-                            .put("content", identity)
-                    )
-                    .put(
-                        JSONObject()
-                            .put(
-                                "role",
-                                "system"
-                            )
-                            .put(
-                                "content",
-                                "Memória de longo prazo:\n$memory"
-                            )
-                    )
-                    .put(
-                        JSONObject()
-                            .put("role", "user")
-                            .put("content", message)
-                    )
-
-                val grokMessages = JSONArray()
-                    .put(
-                        JSONObject()
-                            .put(
-                                "role",
-                                "system"
-                            )
-                            .put(
-                                "content",
-                                """
-                                Você é o analista técnico de Emanuel.
-                                Analise cuidadosamente as perguntas.
-                                Especialidades: teologia, idiomas bíblicos,
-                                história, ciência e análise textual.
-                                Não invente fontes nem informações.
-                                """.trimIndent()
-                            )
-                    )
-                    .put(
-                        JSONObject()
-                            .put(
-                                "role",
-                                "user"
-                            )
-                            .put(
-                                "content",
-                                """
-                                Pergunta e contexto:
-                                $message
-
-                                Memória:
-                                $memory
-
-                                Faça uma análise técnica.
-                                """.trimIndent()
-                            )
-                    )
-
-                val gptFuture = executor.submit<String> {
-                    requestModel(
-                        OPENAI_URL,
-                        openAiKey,
-                        openAiModel,
-                        gptMessages
-                    )
-                }
-
-                val grokFuture = executor.submit<String> {
-                    requestModel(
-                        GROK_URL,
-                        xAiKey,
-                        grokModel,
-                        grokMessages
-                    )
-                }
-
-                val gptDraft = gptFuture.get(180, TimeUnit.SECONDS)
-                val grokAnalysis = grokFuture.get(180, TimeUnit.SECONDS)
-
-                val finalMessages = JSONArray()
-                    .put(
-                        JSONObject()
-                            .put("role", "system")
-                            .put("content", identity)
-                    )
-                    .put(
-                        JSONObject()
-                            .put(
-                                "role",
-                                "user"
-                            )
-                            .put(
-                                "content",
-                                """
-                                Pergunta original:
-                                $message
-
-                                Análise inicial:
-                                $gptDraft
-
-                                Análise técnica:
-                                $grokAnalysis
-
-                                Memória:
-                                $memory
-
-                                Produza a resposta final de Emanuel.
-                                Integre as análises relevantes.
-                                Corrija possíveis inconsistências.
-                                Não invente informações.
-                                """.trimIndent()
-                            )
-                    )
-
-                val finalAnswer = requestModel(
-                    OPENAI_URL,
-                    openAiKey,
-                    openAiModel,
-                    finalMessages
-                )
+                val results = searchInternet(message)
 
                 onMain {
-                    onResponse(finalAnswer)
+                    onResponse(results)
                 }
 
             } catch (error: Exception) {
                 onMain {
                     onError(
-                        error.cause?.message
-                            ?: error.message
-                            ?: "Falha na comunicação com as APIs."
+                        error.message
+                            ?: "Não foi possível pesquisar na internet."
                     )
                 }
             }
         }
     }
 
-    private fun requestModel(
-        endpoint: String,
-        apiKey: String,
-        model: String,
-        messages: JSONArray
-    ): String {
+    private fun searchInternet(query: String): String {
 
-        val body = JSONObject()
-            .put("model", model)
-            .put("messages", messages)
-            .put("stream", false)
+        val encodedQuery = encode(query)
+
+        val searchUrl =
+            "$SEARCH_URL?action=query" +
+            "&list=search" +
+            "&srsearch=$encodedQuery" +
+            "&format=json" +
+            "&utf8=1" +
+            "&srlimit=5"
+
+        val searchJson = request(searchUrl)
+
+        val searchResults = searchJson
+            .getJSONObject("query")
+            .getJSONArray("search")
+
+        if (searchResults.length() == 0) {
+            return "Não encontrei resultados na Wikipedia em português."
+        }
+
+        val pageIds = mutableListOf<String>()
+        val titles = mutableMapOf<String, String>()
+        val snippets = mutableMapOf<String, String>()
+
+        for (i in 0 until searchResults.length()) {
+            val item = searchResults.getJSONObject(i)
+
+            val id = item.getString("pageid").toString()
+            val title = item.getString("title")
+            val snippet = cleanHtml(
+                item.optString("snippet", "")
+            )
+
+            pageIds.add(id)
+            titles[id] = title
+            snippets[id] = snippet
+        }
+
+        val extractsUrl =
+            "$SEARCH_URL?action=query" +
+            "&pageids=${pageIds.joinToString(",")}" +
+            "&prop=extracts" +
+            "&explaintext=1" +
+            "&exintro=1" +
+            "&format=json"
+
+        val extractsJson = request(extractsUrl)
+
+        val pages = extractsJson
+            .getJSONObject("query")
+            .getJSONObject("pages")
+
+        val output = StringBuilder()
+
+        output.appendLine("PESQUISA ONLINE DO EMANUEL")
+        output.appendLine("Consulta: $query")
+        output.appendLine()
+        output.appendLine("Fonte: Wikipedia em português")
+        output.appendLine()
+
+        for (id in pageIds) {
+            val page = pages.optJSONObject(id)
+
+            val title = titles[id] ?: "Resultado"
+            val extract = page?.optString("extract", "").orEmpty()
+            val snippet = snippets[id].orEmpty()
+
+            val content = if (extract.isNotBlank()) {
+                extract
+            } else {
+                snippet
+            }
+
+            output.appendLine("ASSUNTO: $title")
+            output.appendLine(content)
+            output.appendLine(
+                "Fonte: https://pt.wikipedia.org/wiki/" +
+                encode(title).replace("+", "_")
+            )
+            output.appendLine()
+        }
+
+        output.appendLine(
+            "Observação: estes são dados encontrados na internet. " +
+            "Verifique as fontes antes de tratar uma informação como certa."
+        )
+
+        return output.toString().trim()
+    }
+
+    private fun request(address: String): JSONObject {
 
         val connection =
-            URL(endpoint).openConnection() as HttpURLConnection
+            URL(address).openConnection() as HttpURLConnection
 
         try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 20000
-            connection.readTimeout = 180000
-            connection.doOutput = true
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 15000
+            connection.readTimeout = 20000
 
             connection.setRequestProperty(
-                "Authorization",
-                "Bearer $apiKey"
+                "User-Agent",
+                USER_AGENT
             )
 
             connection.setRequestProperty(
-                "Content-Type",
+                "Accept",
                 "application/json"
             )
 
-            connection.outputStream.use {
-                it.write(body.toString().toByteArray(Charsets.UTF_8))
-            }
-
             val status = connection.responseCode
 
-            val responseText = (
+            val response = (
                 if (status in 200..299) {
                     connection.inputStream
                 } else {
                     connection.errorStream
                 }
-            )?.bufferedReader()?.use { it.readText() }.orEmpty()
+            )?.bufferedReader()?.use {
+                it.readText()
+            }.orEmpty()
 
             if (status !in 200..299) {
-                throw Exception("Erro HTTP $status ($model): $responseText")
+                throw Exception("Erro HTTP $status ao pesquisar.")
             }
 
-            val json = JSONObject(responseText)
-
-            val content = json
-                .getJSONArray("choices")
-                .getJSONObject(0)
-                .getJSONObject("message")
-                .get("content")
-
-            val answer = when (content) {
-                is String -> content
-                is JSONArray -> {
-                    buildString {
-                        for (i in 0 until content.length()) {
-                            append(
-                                content.optJSONObject(i)
-                                    ?.optString("text", "")
-                                    .orEmpty()
-                            )
-                        }
-                    }
-                }
-                else -> ""
-            }.trim()
-
-            if (answer.isBlank()) {
-                throw Exception("O modelo $model retornou resposta vazia.")
-            }
-
-            return answer
+            return JSONObject(response)
 
         } finally {
             connection.disconnect()
         }
     }
 
+    private fun cleanHtml(value: String): String {
+        return Html.fromHtml(
+            value,
+            Html.FROM_HTML_MODE_LEGACY
+        ).toString().trim()
+    }
+
+    private fun encode(value: String): String {
+        return URLEncoder.encode(value, "UTF-8")
+    }
+
     fun clearConversation() {
-        // O histórico central é administrado pelo EmanuelBrain.
+        // O histórico é administrado pelo EmanuelBrain.
     }
 
     private fun onMain(action: () -> Unit) {
         mainHandler.post {
-            if (!closed) action()
+            if (!closed) {
+                action()
+            }
         }
     }
 
