@@ -1,3 +1,4 @@
+
 name: Construir APK - Palavra de Vida
 
 on:
@@ -9,9 +10,21 @@ on:
 jobs:
   construir:
     runs-on: ubuntu-latest
+
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
+
+      - name: Baixar mecanismo llama.cpp
+        run: |
+          git clone --depth 1 \
+            https://github.com/ggml-org/llama.cpp.git \
+            /tmp/llama.cpp
+
+          mkdir -p app/src/main/cpp/llama.cpp
+
+          cp -a /tmp/llama.cpp/. \
+            app/src/main/cpp/llama.cpp/
 
       - name: Baixar bancos bíblicos autorizados
         run: |
