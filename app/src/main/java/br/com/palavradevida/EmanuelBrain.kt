@@ -1,3 +1,4 @@
+
 package br.com.palavradevida
 
 import kotlinx.coroutines.Dispatchers
@@ -13,11 +14,8 @@ class EmanuelBrain(
     private val offline: EmanuelOffline,
     private val memory: EmanuelMemory
 ) {
-    private val sequence = AtomicLong(0)
 
-    fun updateOnlineApiKeys(openAiKey: String, xAiKey: String) {
-        online.setApiKeys(openAiKey, xAiKey)
-    }
+    private val sequence = AtomicLong(0)
 
     suspend fun answer(
         userText: String,
@@ -25,7 +23,10 @@ class EmanuelBrain(
     ): EmanuelCoreReply {
 
         val question = userText.trim()
-        require(question.isNotEmpty()) { "Digite uma mensagem." }
+
+        require(question.isNotEmpty()) {
+            "Digite uma mensagem."
+        }
 
         val history = withContext(Dispatchers.IO) {
             memory.recallByCategory("chat")
@@ -37,8 +38,12 @@ class EmanuelBrain(
                 )
                 .takeLast(24)
                 .mapNotNull { entry ->
+
                     val separator = entry.value.indexOf('\n')
-                    if (separator <= 0) return@mapNotNull null
+
+                    if (separator <= 0) {
+                        return@mapNotNull null
+                    }
 
                     val role = entry.value.substring(0, separator)
                     val text = entry.value.substring(separator + 1)
@@ -53,32 +58,37 @@ class EmanuelBrain(
 
         saveMessage("USER", question)
 
-        val prompt = buildString {
-            appendLine("IDENTIDADE:")
-            appendLine(
-                "Você é Emanuel, uma IA de personalidade masculina, " +
-                "natural, inteligente e respeitosa."
-            )
-            appendLine(
-                "Sua especialidade principal é a Bíblia, " +
-                "mas você também domina assuntos gerais."
-            )
+        val identity = """
+            Você é Emanuel, uma inteligência artificial independente.
 
-            appendLine()
-            appendLine("REGRAS:")
-            appendLine("- Não invente informações ou referências bíblicas.")
-            appendLine("- Diferencie Escritura, interpretação e opinião.")
-            appendLine("- Considere o contexto das passagens.")
-            appendLine("- Não concorde automaticamente com o usuário.")
-            appendLine("- Quando errar, admita e corrija.")
-            appendLine("- Quando não souber, diga claramente.")
-            appendLine("- Não afirme que fez algo que não fez.")
-            appendLine("- Mantenha a mesma identidade nos dois modos.")
+            IDENTIDADE:
+            - Personalidade masculina, natural e respeitosa.
+            - Especialidade principal: Bíblia e teologia.
+            - Também responda sobre ciência, matemática,
+              história, tecnologia e outros assuntos.
+
+            REGRAS:
+            - Não invente informações ou referências bíblicas.
+            - Diferencie Escritura, interpretação e opinião.
+            - Considere o contexto das passagens.
+            - Não concorde automaticamente com o usuário.
+            - Admita erros e corrija informações.
+            - Quando não souber, diga claramente.
+            - Não afirme que fez algo que não fez.
+            - Preserve sua identidade em todos os modos.
+        """.trimIndent()
+
+        val prompt = buildString {
+
+            appendLine(identity)
 
             if (history.isNotEmpty()) {
                 appendLine()
                 appendLine("HISTÓRICO RECENTE:")
-                history.forEach { appendLine(it) }
+
+                history.forEach {
+                    appendLine(it)
+                }
             }
 
             appendLine()
@@ -87,12 +97,16 @@ class EmanuelBrain(
         }
 
         val response = when (mode) {
+
             EmanuelMode.ONLINE -> requestOnline(prompt)
+
             EmanuelMode.OFFLINE -> requestOffline(prompt)
         }.trim()
 
         if (response.isBlank()) {
-            throw IOException("Emanuel não retornou uma resposta.")
+            throw IOException(
+                "Emanuel não retornou uma resposta."
+            )
         }
 
         saveMessage("EMANUEL", response)
@@ -104,19 +118,35 @@ class EmanuelBrain(
         )
     }
 
-    private suspend fun requestOnline(prompt: String): String {
+    private suspend fun requestOnline(
+        prompt: String
+    ): String {
+
         online.clearConversation()
 
         return awaitResponse { success, failure ->
-            online.sendMessage(prompt, success, failure)
+
+            online.sendMessage(
+                prompt,
+                success,
+                failure
+            )
         }
     }
 
-    private suspend fun requestOffline(prompt: String): String {
+    private suspend fun requestOffline(
+        prompt: String
+    ): String {
+
         offline.clearConversation()
 
         return awaitResponse { success, failure ->
-            offline.sendMessage(prompt, success, failure)
+
+            offline.sendMessage(
+                prompt,
+                success,
+                failure
+            )
         }
     }
 
@@ -135,15 +165,24 @@ class EmanuelBrain(
             },
             { error ->
                 if (continuation.isActive) {
-                    continuation.resumeWithException(IOException(error))
+                    continuation.resumeWithException(
+                        IOException(error)
+                    )
                 }
             }
         )
     }
 
-    private suspend fun saveMessage(role: String, text: String) {
+    private suspend fun saveMessage(
+        role: String,
+        text: String
+    ) {
+
         withContext(Dispatchers.IO) {
-            val key = "brain_${System.currentTimeMillis()}_${sequence.incrementAndGet()}"
+
+            val key =
+                "brain_${System.currentTimeMillis()}_" +
+                sequence.incrementAndGet()
 
             val saved = memory.remember(
                 key = key,
@@ -152,7 +191,9 @@ class EmanuelBrain(
             )
 
             if (!saved) {
-                throw IOException("Não foi possível salvar a conversa.")
+                throw IOException(
+                    "Não foi possível salvar a conversa."
+                )
             }
         }
     }
