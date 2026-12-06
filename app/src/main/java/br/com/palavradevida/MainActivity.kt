@@ -237,7 +237,7 @@ fun PalavraDeVidaApp(prefs: android.content.SharedPreferences) {
     }
     val connectionMonitor = remember(context) { Emanuel(context) }
     var emanuelMode by remember {
-        mutableStateOf(connectionMonitor.getMode())
+        mutableStateOf<EmanuelMode>(connectionMonitor.mode)
     }
 
     DisposableEffect(connectionMonitor, emanuelOnline, emanuelOffline, emanuelMemory) {
