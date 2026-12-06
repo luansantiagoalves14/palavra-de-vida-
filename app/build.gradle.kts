@@ -8,6 +8,7 @@ plugins {
 android {
     namespace = "br.com.palavradevida"
     compileSdk = 35
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "br.com.palavradevida"
