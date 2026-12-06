@@ -1,164 +1,155 @@
 package br.com.palavradevida
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Executors
 
-/**
- * Adaptador neural local do Emanuel para um servidor compatível com a API
- * Chat Completions da llama.cpp.
- *
- * IMPORTANTE:
- * - Este arquivo NÃO contém pesos de uma rede neural.
- * - O modelo precisa estar instalado e o servidor local precisa estar ativo.
- * - O endpoint padrão pressupõe llama-server na porta 8080.
- */
 class EmanuelNeuralEngine(
-    private val endpoint: String = "http://127.0.0.1:8080/v1/chat/completions",
-    private val modelName: String = "local-model",
-    private val bearerToken: String? = null,
-    private val connectTimeoutMs: Int = 10_000,
-    private val readTimeoutMs: Int = 120_000,
-    private val maxTokens: Int = 900,
-    private val temperature: Double = 0.65
-) : EmanuelLanguageEngine {
+    private val endpoint: String =
+        "http://127.0.0.1:8080/v1/chat/completions"
+) {
 
-    override suspend fun generate(prompt: EmanuelPrompt): EmanuelGeneratedText =
-        withContext(Dispatchers.IO) {
+    private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var closed = false
+
+    fun generate(
+        model: String,
+        prompt: String,
+        memoryContext: String,
+        onResponse: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        if (closed) {
+            onError("Motor neural fechado.")
+            return
+        }
+
+        executor.execute {
             var connection: HttpURLConnection? = null
 
             try {
-                val messages = JSONArray()
-
-                messages.put(
-                    JSONObject()
-                        .put("role", "system")
-                        .put("content", buildSystemPrompt(prompt))
-                )
-
-                // Mantém apenas as mensagens recentes para limitar o contexto.
-                prompt.history.takeLast(12).forEach { item ->
-                    val role = if (item.role.equals("user", ignoreCase = true)) {
-                        "user"
-                    } else {
-                        "assistant"
-                    }
-
-                    messages.put(
-                        JSONObject()
-                            .put("role", role)
-                            .put("content", item.text)
+                val systemPrompt = buildString {
+                    append(
+                        "Você é Emanuel. Seja inteligente, " +
+                        "honesto, respeitoso e natural."
                     )
+
+                    if (memoryContext.isNotBlank()) {
+                        append("\n\nMEMÓRIA:\n")
+                        append(memoryContext)
+                    }
                 }
 
-                messages.put(
-                    JSONObject()
-                        .put("role", "user")
-                        .put("content", prompt.userMessage)
-                )
+                val messages = JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("role", "system")
+                            .put("content", systemPrompt)
+                    )
+                    .put(
+                        JSONObject()
+                            .put("role", "user")
+                            .put("content", prompt)
+                    )
 
                 val body = JSONObject()
-                    .put("model", modelName)
+                    .put("model", model)
                     .put("messages", messages)
-                    .put("temperature", temperature)
-                    .put("max_tokens", maxTokens)
+                    .put("temperature", 0.7)
                     .put("stream", false)
 
-                connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = connectTimeoutMs
-                    readTimeout = readTimeoutMs
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    setRequestProperty("Accept", "application/json")
-                    bearerToken
-                        ?.takeIf { it.isNotBlank() }
-                        ?.let { setRequestProperty("Authorization", "Bearer $it") }
+                val localConnection =
+                    URL(endpoint).openConnection() as HttpURLConnection
+
+                connection = localConnection
+
+                localConnection.requestMethod = "POST"
+                localConnection.connectTimeout = 15000
+                localConnection.readTimeout = 120000
+                localConnection.doInput = true
+                localConnection.doOutput = true
+
+                localConnection.setRequestProperty(
+                    "Content-Type",
+                    "application/json; charset=utf-8"
+                )
+
+                localConnection.outputStream.use {
+                    it.write(body.toString().toByteArray(Charsets.UTF_8))
                 }
 
-                connection.outputStream.use { output ->
-                    output.write(body.toString().toByteArray(Charsets.UTF_8))
-                    output.flush()
-                }
+                val status = localConnection.responseCode
 
-                val status = connection.responseCode
-                val responseStream = if (status in 200..299) {
-                    connection.inputStream
-                } else {
-                    connection.errorStream
-                }
-
-                val responseText = responseStream?.bufferedReader(Charsets.UTF_8)?.use {
-                    it.readText()
-                }.orEmpty()
+                val responseText = (
+                    if (status in 200..299) {
+                        localConnection.inputStream
+                    } else {
+                        localConnection.errorStream
+                    }
+                )?.bufferedReader()?.use { it.readText() }.orEmpty()
 
                 if (status !in 200..299) {
-                    val detail = responseText.take(500)
-                    return@withContext EmanuelGeneratedText(
-                        text = "O modelo local respondeu com erro HTTP $status. $detail",
-                        confidence = 0.0f,
-                        needsVerification = true
+                    throw Exception(
+                        "Erro do modelo local ($status): $responseText"
                     )
                 }
 
                 val json = JSONObject(responseText)
+
                 val choices = json.optJSONArray("choices")
-                val firstChoice = choices?.optJSONObject(0)
-                val message = firstChoice?.optJSONObject("message")
-                val answer = message?.optString("content").orEmpty().trim()
+                    ?: throw Exception("Resposta inválida do modelo.")
+
+                if (choices.length() == 0) {
+                    throw Exception("O modelo não retornou respostas.")
+                }
+
+                val answer = choices
+                    .getJSONObject(0)
+                    .getJSONObject("message")
+                    .optString("content")
+                    .trim()
 
                 if (answer.isBlank()) {
-                    EmanuelGeneratedText(
-                        text = "O servidor local respondeu, mas não retornou texto. Verifique o modelo e o formato da resposta.",
-                        confidence = 0.0f,
-                        needsVerification = true
-                    )
-                } else {
-                    // A API não fornece uma medida confiável de certeza.
-                    // Por isso não fingimos conhecer a confiança do modelo.
-                    EmanuelGeneratedText(
-                        text = answer,
-                        confidence = 0.5f,
-                        needsVerification = true
-                    )
+                    throw Exception("O modelo retornou uma resposta vazia.")
                 }
+
+                mainHandler.post {
+                    if (!closed) onResponse(answer)
+                }
+
             } catch (error: Exception) {
-                EmanuelGeneratedText(
-                    text = "Não consegui acessar o modelo neural local: " +
-                        (error.message ?: error.javaClass.simpleName),
-                    confidence = 0.0f,
-                    needsVerification = true
-                )
+
+                val message = when (error) {
+                    is java.net.ConnectException,
+                    is java.net.NoRouteToHostException ->
+                        "Servidor neural local não encontrado na porta 8080."
+
+                    is java.net.SocketTimeoutException ->
+                        "O modelo local demorou demais para responder."
+
+                    else ->
+                        error.message ?: "Erro no motor neural."
+                }
+
+                mainHandler.post {
+                    if (!closed) onError(message)
+                }
+
             } finally {
                 connection?.disconnect()
             }
         }
+    }
 
-    private fun buildSystemPrompt(prompt: EmanuelPrompt): String {
-        val knowledgeText = if (prompt.knowledge.isEmpty()) {
-            "Nenhuma fonte externa foi recuperada. Não afirme que consultou fontes."
-        } else {
-            prompt.knowledge.mapIndexed { index, item ->
-                "[${index + 1}] $item"
-            }.joinToString("\n")
-        }
-
-        return buildString {
-            appendLine(prompt.identity)
-            appendLine()
-            appendLine(prompt.rules)
-            appendLine()
-            appendLine("CONHECIMENTO RECUPERADO:")
-            appendLine(knowledgeText)
-            appendLine()
-            append(
-                "Se houver conflito entre uma afirmação e as fontes fornecidas, " +
-                    "explique a divergência. Não invente referências nem alegue " +
-                    "certeza que não pode justificar."
-            )
-        }
+    fun close() {
+        closed = true
+        executor.shutdownNow()
     }
 }
