@@ -214,6 +214,7 @@ fun PalavraDeVidaApp(prefs: android.content.SharedPreferences) {
     val emanuelMemory = remember(context) { EmanuelMemory(context) }
     val memoryContext: () -> String = {
         emanuelMemory.recallAll()
+            .filter { it.category != "chat" }
             .take(30)
             .joinToString("\n") { "${it.category} | ${it.key}: ${it.value}" }
     }
@@ -235,6 +236,15 @@ fun PalavraDeVidaApp(prefs: android.content.SharedPreferences) {
             memoryContext = memoryContext
         )
     }
+    // Um único cérebro coordena os dois provedores e usa a mesma memória SQLite.
+    val emanuelBrain = remember(emanuelOnline, emanuelOffline, emanuelMemory) {
+        EmanuelBrain(
+            online = emanuelOnline,
+            offline = emanuelOffline,
+            memory = emanuelMemory
+        )
+    }
+
     val connectionMonitor = remember(context) { Emanuel(context) }
     var emanuelMode by remember {
         mutableStateOf<EmanuelMode>(connectionMonitor.mode)
@@ -300,8 +310,7 @@ fun PalavraDeVidaApp(prefs: android.content.SharedPreferences) {
                     .padding(padding)
             ) {
                 EmanuelChat(
-                    online = emanuelOnline,
-                    offline = emanuelOffline,
+                    brain = emanuelBrain,
                     mode = emanuelMode,
                     memory = emanuelMemory,
                     modifier = Modifier.weight(1f)
