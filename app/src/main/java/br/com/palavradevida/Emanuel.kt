@@ -212,7 +212,6 @@ class Emanuel(
         )
     }
 
-    fun getMode(): EmanuelMode = mode
 
     fun isOnline(): Boolean = mode == EmanuelMode.ONLINE
 
