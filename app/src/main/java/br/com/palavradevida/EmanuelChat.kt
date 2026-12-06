@@ -26,8 +26,7 @@ private data class EmanuelChatMessage(
 
 @Composable
 fun EmanuelChat(
-    online: EmanuelOnline,
-    offline: EmanuelOffline,
+    brain: EmanuelBrain,
     mode: EmanuelMode,
     memory: EmanuelMemory,
     modifier: Modifier = Modifier
@@ -40,7 +39,6 @@ fun EmanuelChat(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var historyLoaded by remember(memory) { mutableStateOf(false) }
-    var messageSequence by remember { mutableStateOf(0L) }
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -62,7 +60,7 @@ fun EmanuelChat(
             messages.clear()
 
             savedMessages
-                .sortedBy { it.key }
+                .sortedWith(compareBy<EmanuelMemoryEntry>({ it.createdAt }, { it.id }))
                 .forEach { entry ->
                     val separator = entry.value.indexOf('\n')
 
@@ -92,66 +90,25 @@ fun EmanuelChat(
         }
     }
 
-    fun saveMessage(role: String, text: String) {
-        messageSequence++
-        val key = "chat_${System.currentTimeMillis()}_${messageSequence.toString().padStart(4, '0')}"
-        memory.remember(
-            key = key,
-            value = "$role\n$text",
-            category = "chat"
-        )
-    }
-
     fun sendMessage() {
         val text = input.trim()
 
         if (text.isEmpty() || loading || !historyLoaded) return
 
         messages.add(EmanuelChatMessage(text, true))
-        saveMessage("USER", text)
-
         input = ""
         loading = true
         error = ""
 
-        val callback: (String) -> Unit = { response ->
-            scope.launch {
-                try {
-                    saveMessage("EMANUEL", response)
-                    messages.add(EmanuelChatMessage(response, false))
-
-                    listState.animateScrollToItem(messages.lastIndex)
-                } catch (exception: Exception) {
-                    error = "A resposta chegou, mas não foi possível salvá-la na memória."
-                    messages.add(EmanuelChatMessage(response, false))
-                } finally {
-                    loading = false
-                }
-            }
-        }
-
-        val errorCallback: (String) -> Unit = { message ->
-            scope.launch {
-                error = message
+        scope.launch {
+            try {
+                val reply = brain.answer(text, mode)
+                messages.add(EmanuelChatMessage(reply.text, false))
+                listState.animateScrollToItem(messages.lastIndex)
+            } catch (exception: Exception) {
+                error = exception.message ?: "Não foi possível obter uma resposta do Emanuel."
+            } finally {
                 loading = false
-            }
-        }
-
-        when (mode) {
-            EmanuelMode.ONLINE -> {
-                online.sendMessage(
-                    message = text,
-                    onResponse = callback,
-                    onError = errorCallback
-                )
-            }
-
-            EmanuelMode.OFFLINE -> {
-                offline.sendMessage(
-                    message = text,
-                    onResponse = callback,
-                    onError = errorCallback
-                )
             }
         }
 
