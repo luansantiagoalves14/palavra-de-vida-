@@ -1,9 +1,10 @@
+
 package br.com.palavradevida
 
 class EmanuelOffline(
     private val model: String,
     private val memoryContext: () -> String = { "" },
-    endpoint: String = EmanuelOffline.DEFAULT_LOCAL_ENDPOINT
+    endpoint: String = DEFAULT_LOCAL_ENDPOINT
 ) {
 
     companion object {
@@ -13,30 +14,55 @@ class EmanuelOffline(
 
     private val neuralEngine = EmanuelNeuralEngine(endpoint)
 
+    @Volatile
+    private var closed = false
+
     fun sendMessage(
         message: String,
         onResponse: (String) -> Unit,
         onError: (String) -> Unit
     ) {
+
+        if (closed) {
+            onError("O motor offline do Emanuel está fechado.")
+            return
+        }
+
         if (message.isBlank()) {
             onError("Digite uma mensagem.")
             return
         }
 
-        neuralEngine.generate(
-            model = model,
-            prompt = message,
-            memoryContext = memoryContext(),
-            onResponse = onResponse,
-            onError = onError
-        )
+        try {
+            neuralEngine.generate(
+                model = model,
+                prompt = message,
+                memoryContext = memoryContext(),
+                onResponse = { response ->
+                    if (!closed) {
+                        onResponse(response)
+                    }
+                },
+                onError = { error ->
+                    if (!closed) {
+                        onError(error)
+                    }
+                }
+            )
+        } catch (error: Exception) {
+            onError(
+                error.message
+                    ?: "Erro ao executar o motor neural local."
+            )
+        }
     }
 
     fun clearConversation() {
-        // O histórico central é administrado pelo EmanuelBrain.
+        // Histórico central administrado pelo EmanuelBrain.
     }
 
     fun close() {
+        closed = true
         neuralEngine.close()
     }
 }
