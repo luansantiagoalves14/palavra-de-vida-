@@ -1,4 +1,3 @@
-
 package br.com.palavradevida
 
 import android.os.Handler
@@ -15,13 +14,13 @@ class EmanuelOffline(
 ) {
 
     companion object {
+        // O servidor local compatível com a API OpenAI deve estar ativo nesta porta.
         private const val LOCAL_ENDPOINT =
             "http://127.0.0.1:8080/v1/chat/completions"
     }
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
-
     private val conversation = mutableListOf<JSONObject>()
 
     @Volatile
@@ -36,14 +35,12 @@ class EmanuelOffline(
                     """
                     Você é Emanuel, uma inteligência artificial de personalidade
                     masculina, natural, respeitosa, inteligente e conversadora.
-
                     Sua especialidade principal é a Bíblia e tudo relacionado
                     a ela: teologia, hermenêutica, história, arqueologia,
                     geografia bíblica, idiomas originais, doutrinas e
                     interpretação das Escrituras.
 
                     Você também pode conversar sobre assuntos gerais.
-
                     Regras:
                     - Responda naturalmente, como em uma conversa.
                     - Não invente versículos, citações ou informações.
@@ -54,7 +51,6 @@ class EmanuelOffline(
                     - Explique assuntos complexos de maneira compreensível.
                     - Mantenha uma personalidade consistente.
                     - Utilize a memória compartilhada quando disponível.
-
                     Você é o mesmo Emanuel dos modos online e offline.
                     """.trimIndent()
                 )
@@ -77,25 +73,23 @@ class EmanuelOffline(
         }
 
         executor.execute {
-            try {
-                val memory = memoryContext()
+            var connection: HttpURLConnection? = null
 
+            try {
                 val requestMessages = JSONArray()
 
                 synchronized(conversation) {
-                    for (item in conversation) {
+                    conversation.forEach { item ->
                         requestMessages.put(JSONObject(item.toString()))
                     }
                 }
 
+                val memory = memoryContext()
                 if (memory.isNotBlank()) {
                     requestMessages.put(
                         JSONObject()
                             .put("role", "system")
-                            .put(
-                                "content",
-                                "Memória compartilhada do Emanuel:\n$memory"
-                            )
+                            .put("content", "Memória compartilhada do Emanuel:\n$memory")
                     )
                 }
 
@@ -111,82 +105,81 @@ class EmanuelOffline(
                     .put("temperature", 0.7)
                     .put("stream", false)
 
-                val connection =
+                val localConnection =
                     URL(LOCAL_ENDPOINT).openConnection() as HttpURLConnection
+                connection = localConnection
+                localConnection.requestMethod = "POST"
+                localConnection.connectTimeout = 15000
+                localConnection.readTimeout = 120000
+                localConnection.doInput = true
+                localConnection.doOutput = true
+                localConnection.useCaches = false
+                localConnection.setRequestProperty(
+                    "Content-Type",
+                    "application/json; charset=utf-8"
+                )
+                localConnection.setRequestProperty("Accept", "application/json")
 
-                try {
-                    connection.requestMethod = "POST"
-                    connection.connectTimeout = 10000
-                    connection.readTimeout = 120000
-                    connection.doOutput = true
-                    connection.setRequestProperty(
-                        "Content-Type",
-                        "application/json"
-                    )
-
-                    connection.outputStream.use {
-                        it.write(body.toString().toByteArray(Charsets.UTF_8))
-                    }
-
-                    val status = connection.responseCode
-
-                    val responseStream =
-                        if (status in 200..299) {
-                            connection.inputStream
-                        } else {
-                            connection.errorStream
-                        }
-
-                    val responseText =
-                        responseStream?.bufferedReader()?.use {
-                            it.readText()
-                        }.orEmpty()
-
-                    if (status !in 200..299) {
-                        throw Exception(
-                            "Erro do modelo local ($status): $responseText"
-                        )
-                    }
-
-                    val json = JSONObject(responseText)
-
-                    val answer = json
-                        .getJSONArray("choices")
-                        .getJSONObject(0)
-                        .getJSONObject("message")
-                        .getString("content")
-                        .trim()
-
-                    if (answer.isBlank()) {
-                        throw Exception("O modelo local retornou uma resposta vazia.")
-                    }
-
-                    synchronized(conversation) {
-                        conversation.add(
-                            JSONObject()
-                                .put("role", "user")
-                                .put("content", message)
-                        )
-
-                        conversation.add(
-                            JSONObject()
-                                .put("role", "assistant")
-                                .put("content", answer)
-                        )
-                    }
-
-                    onMain { onResponse(answer) }
-
-                } finally {
-                    connection.disconnect()
+                localConnection.outputStream.use { output ->
+                    output.write(body.toString().toByteArray(Charsets.UTF_8))
+                    output.flush()
                 }
+
+                val status = localConnection.responseCode
+                val responseText = (
+                    if (status in 200..299) localConnection.inputStream
+                    else localConnection.errorStream
+                )?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+
+                if (status !in 200..299) {
+                    throw Exception("Erro do modelo local ($status): $responseText")
+                }
+
+                val json = JSONObject(responseText)
+                val choices = json.optJSONArray("choices")
+                    ?: throw Exception("Resposta inválida do servidor local: campo 'choices' ausente.")
+
+                if (choices.length() == 0) {
+                    throw Exception("O servidor local não retornou nenhuma resposta.")
+                }
+
+                val answer = choices
+                    .getJSONObject(0)
+                    .getJSONObject("message")
+                    .optString("content")
+                    .trim()
+
+                if (answer.isBlank()) {
+                    throw Exception("O modelo local retornou uma resposta vazia.")
+                }
+
+                synchronized(conversation) {
+                    conversation.add(
+                        JSONObject()
+                            .put("role", "user")
+                            .put("content", message)
+                    )
+                    conversation.add(
+                        JSONObject()
+                            .put("role", "assistant")
+                            .put("content", answer)
+                    )
+                }
+
+                onMain { onResponse(answer) }
 
             } catch (error: Exception) {
-                onMain {
-                    onError(
-                        error.message ?: "Não foi possível executar o modelo offline."
-                    )
+                val messageError = when (error) {
+                    is java.net.ConnectException,
+                    is java.net.NoRouteToHostException ->
+                        "Não foi possível alcançar o servidor local. Verifique se o servidor e o modelo offline estão iniciados na porta 8080."
+                    is java.net.SocketTimeoutException ->
+                        "O modelo local demorou demais para responder. Tente novamente."
+                    else -> error.message ?: "Não foi possível executar o modelo offline."
                 }
+                onMain { onError(messageError) }
+            } finally {
+                connection?.disconnect()
             }
         }
     }
@@ -194,7 +187,6 @@ class EmanuelOffline(
     fun clearConversation() {
         synchronized(conversation) {
             conversation.clear()
-
             conversation.add(
                 JSONObject()
                     .put("role", "system")
@@ -215,10 +207,8 @@ class EmanuelOffline(
 
     fun importConversation(data: String) {
         val imported = JSONArray(data)
-
         synchronized(conversation) {
             conversation.clear()
-
             for (i in 0 until imported.length()) {
                 conversation.add(imported.getJSONObject(i))
             }
@@ -234,7 +224,6 @@ class EmanuelOffline(
     fun close() {
         closed = true
         executor.shutdownNow()
-
         synchronized(conversation) {
             conversation.clear()
         }
