@@ -303,6 +303,7 @@ fun PalavraDeVidaApp(prefs: android.content.SharedPreferences) {
                     online = emanuelOnline,
                     offline = emanuelOffline,
                     mode = emanuelMode,
+                    memory = emanuelMemory,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(
