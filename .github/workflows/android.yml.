@@ -17,12 +17,12 @@ jobs:
 
       - name: Baixar mecanismo llama.cpp
         run: |
-          git clone --depth 1 \
+          git clone --depth 1 --recurse-submodules \
             https://github.com/ggml-org/llama.cpp.git \
-            /tmp/llama.cpp
+            app/src/main/cpp/llama.cpp
 
-          mkdir -p app/src/main/cpp/llama.cpp
-          cp -a /tmp/llama.cpp/. app/src/main/cpp/llama.cpp/
+          test -f app/src/main/cpp/llama.cpp/CMakeLists.txt
+          echo "llama.cpp encontrado com sucesso"
 
       - name: Baixar bancos bíblicos autorizados
         run: |
