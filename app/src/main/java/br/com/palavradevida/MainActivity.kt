@@ -219,20 +219,18 @@ fun PalavraDeVidaApp(prefs: android.content.SharedPreferences) {
             .joinToString("\n") { "${it.category} | ${it.key}: ${it.value}" }
     }
 
-    // As chaves ficam vazias por segurança. Não coloque chaves secretas dentro do APK.
-    // A configuração de um servidor seguro é necessária para ativar o modo online.
+    // Emanuel online: usa a implementação atual, sem chaves de API no APK.
     val emanuelOnline = remember(emanuelMemory) {
         EmanuelOnline(
-            openAiApiKey = "",
-            xAiApiKey = "",
             memoryContext = memoryContext
         )
     }
-    // O modelo local precisa estar instalado e executando no endpoint local esperado
-    // pelo EmanuelOffline. Apenas criar este objeto não instala o modelo.
-    val emanuelOffline = remember(emanuelMemory) {
+
+    // Emanuel offline: carrega o modelo local a partir do contexto do aplicativo.
+    val emanuelOffline = remember(context, emanuelMemory) {
         EmanuelOffline(
-            model = "modelo-local",
+            context = context.applicationContext,
+            model = "emanuel",
             memoryContext = memoryContext
         )
     }
