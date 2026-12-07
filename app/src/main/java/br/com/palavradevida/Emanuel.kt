@@ -1,4 +1,5 @@
 
+
 package br.com.palavradevida
 
 import android.content.Context
@@ -13,11 +14,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-
-enum class EmanuelMode {
-    ONLINE,
-    OFFLINE
-}
 
 data class EmanuelMessage(
     val role: String,
@@ -38,6 +34,7 @@ class Emanuel(
 ) : Closeable {
 
     private val app = context.applicationContext
+
     private val connectivity =
         app.getSystemService(Context.CONNECTIVITY_SERVICE)
                 as ConnectivityManager
@@ -46,7 +43,6 @@ class Emanuel(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val checking = AtomicBoolean(false)
 
-    private var lastProbe = 0L
     private var goodChecks = 0
     private var badChecks = 0
     private var closed = false
@@ -55,9 +51,7 @@ class Emanuel(
         private set
 
     var onModeChanged: ((EmanuelMode) -> Unit)? = null
-
     var onStateChanged: ((EmanuelState) -> Unit)? = null
-
     var onConnectionError: ((String) -> Unit)? = null
 
     private val monitor = object : ConnectivityManager.NetworkCallback() {
@@ -103,24 +97,22 @@ class Emanuel(
         if (closed || !checking.compareAndSet(false, true)) return
 
         executor.execute {
-            try {
-                val result = testInternet()
-
-                mainHandler.post {
-                    checking.set(false)
-                    processConnectionResult(result)
-                }
+            val result = try {
+                testInternet()
             } catch (e: Exception) {
-                mainHandler.post {
-                    checking.set(false)
-                    processConnectionResult(false)
-                }
+                false
+            }
+
+            mainHandler.post {
+                checking.set(false)
+                processConnectionResult(result)
             }
         }
     }
 
     private fun testInternet(): Boolean {
         val network = connectivity.activeNetwork ?: return false
+
         val capabilities =
             connectivity.getNetworkCapabilities(network) ?: return false
 
@@ -196,6 +188,7 @@ class Emanuel(
 
     private fun notifyState() {
         val network = connectivity.activeNetwork
+
         val capabilities =
             network?.let { connectivity.getNetworkCapabilities(it) }
 
@@ -211,7 +204,6 @@ class Emanuel(
             )
         )
     }
-
 
     fun isOnline(): Boolean = mode == EmanuelMode.ONLINE
 
