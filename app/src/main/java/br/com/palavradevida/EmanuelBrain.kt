@@ -97,9 +97,7 @@ class EmanuelBrain(
         }
 
         val response = when (mode) {
-
             EmanuelMode.ONLINE -> requestOnline(prompt)
-
             EmanuelMode.OFFLINE -> requestOffline(prompt)
         }.trim()
 
@@ -125,7 +123,6 @@ class EmanuelBrain(
         online.clearConversation()
 
         return awaitResponse { success, failure ->
-
             online.sendMessage(
                 prompt,
                 success,
@@ -141,7 +138,6 @@ class EmanuelBrain(
         offline.clearConversation()
 
         return awaitResponse { success, failure ->
-
             offline.sendMessage(
                 prompt,
                 success,
@@ -198,9 +194,3 @@ class EmanuelBrain(
         }
     }
 }
-
-data class EmanuelCoreReply(
-    val text: String,
-    val confidence: Float,
-    val needsVerification: Boolean
-)
