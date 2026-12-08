@@ -2,6 +2,8 @@
 package br.com.palavradevida
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import java.util.concurrent.Executors
 
 class EmanuelOffline(
@@ -17,8 +19,8 @@ class EmanuelOffline(
     }
 
     private val nativeEngine = EmanuelNative()
-    private val neuralEngine = EmanuelNeuralEngine(endpoint)
     private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
     private var closed = false
@@ -26,11 +28,27 @@ class EmanuelOffline(
     @Volatile
     private var nativeLoaded = false
 
+    @Volatile
+    private var loadingError = "O modelo ainda não foi carregado."
+
     init {
-        nativeLoaded = try {
-            nativeEngine.load(context.applicationContext)
-        } catch (e: Exception) {
-            false
+        // Carrega o modelo fora da thread da interface.
+        executor.execute {
+            if (closed) return@execute
+
+            try {
+                nativeLoaded = nativeEngine.load(
+                    context.applicationContext
+                )
+
+                if (!nativeLoaded) {
+                    loadingError = nativeEngine.lastError
+                }
+            } catch (e: Exception) {
+                nativeLoaded = false
+                loadingError = e.message
+                    ?: "Falha ao carregar o modelo GGUF."
+            }
         }
     }
 
@@ -52,77 +70,88 @@ class EmanuelOffline(
         executor.execute {
             if (closed) return@execute
 
-            val prompt = """
-                ${EmanuelIdentity.SYSTEM_PROMPT}
-
-                MEMÓRIA COMPARTILHADA:
-                ${memoryContext()}
-
-                MENSAGEM DO USUÁRIO:
-                $message
-
-                RESPOSTA DO EMANUEL:
-            """.trimIndent()
-
-            // Primeiro tenta o modelo GGUF
-            if (nativeLoaded) {
-                try {
-                    val response = nativeEngine.generate(
-                        prompt = prompt,
-                        maxTokens = 128
-                    )
-
-                    if (!closed &&
-                        response.isNotBlank() &&
-                        !response.startsWith("Não foi possível") &&
-                        !response.startsWith("Emanuel ainda")
-                    ) {
-                        onResponse(response)
-                        return@execute
-                    }
-                } catch (e: Exception) {
-                    // Tenta o servidor local abaixo
-                }
+            if (!nativeLoaded) {
+                deliverError(
+                    "Modelo GGUF indisponível: $loadingError",
+                    onError
+                )
+                return@execute
             }
 
-            // Alternativa: servidor HTTP local
-            if (!closed) {
-                try {
-                    neuralEngine.generate(
-                        model = model,
-                        prompt = message,
-                        memoryContext = memoryContext(),
-                        onResponse = { response ->
-                            if (!closed) onResponse(response)
+            try {
+                val memory = memoryContext()
+
+                val prompt = buildString {
+                    appendLine(EmanuelIdentity.SYSTEM_PROMPT)
+
+                    if (memory.isNotBlank()) {
+                        appendLine()
+                        appendLine("MEMÓRIA COMPARTILHADA:")
+                        appendLine(memory)
+                    }
+
+                    appendLine()
+                    appendLine("MENSAGEM DO USUÁRIO:")
+                    appendLine(message)
+
+                    appendLine()
+                    appendLine("RESPOSTA DO EMANUEL:")
+                }
+
+                val response = nativeEngine.generate(
+                    prompt = prompt,
+                    maxTokens = 256
+                )
+
+                if (closed) return@execute
+
+                if (response.isBlank() ||
+                    response.startsWith("ERRO_NATIVE:")
+                ) {
+                    deliverError(
+                        response.ifBlank {
+                            "O modelo não conseguiu gerar uma resposta."
                         },
-                        onError = { error ->
-                            if (!closed) {
-                                onError(
-                                    "Modelo local indisponível e servidor HTTP falhou: $error"
-                                )
-                            }
-                        }
+                        onError
                     )
-                } catch (e: Exception) {
+                    return@execute
+                }
+
+                mainHandler.post {
                     if (!closed) {
-                        onError(
-                            e.message ?: "Os motores offline não estão disponíveis."
-                        )
+                        onResponse(response.trim())
                     }
                 }
+
+            } catch (e: Exception) {
+                deliverError(
+                    e.message ?: "Erro ao executar o modelo local.",
+                    onError
+                )
+            }
+        }
+    }
+
+    private fun deliverError(
+        message: String,
+        callback: (String) -> Unit
+    ) {
+        mainHandler.post {
+            if (!closed) {
+                callback(message)
             }
         }
     }
 
     fun clearConversation() {
-        // A memória compartilhada é administrada pelo EmanuelBrain.
+        // A memória compartilhada continua sendo administrada
+        // pelo EmanuelBrain.
     }
 
     fun close() {
         if (!closed) {
             closed = true
             executor.shutdownNow()
-            neuralEngine.close()
             nativeEngine.unload()
             nativeLoaded = false
         }
