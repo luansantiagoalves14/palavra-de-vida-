@@ -15,11 +15,52 @@ jobs:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
+      - name: Preparar pasta C++
+        run: |
+          mkdir -p app/src/main/cpp
+          rm -rf app/src/main/cpp/llama.cpp
+
+      - name: Baixar mecanismo llama.cpp
+        run: |
+          git clone --depth 1 --recurse-submodules \
+            https://github.com/ggml-org/llama.cpp.git \
+            app/src/main/cpp/llama.cpp
+
+          test -f app/src/main/cpp/llama.cpp/CMakeLists.txt
+          test -f app/src/main/cpp/llama.cpp/ggml/CMakeLists.txt
+
+      - name: Baixar bancos bíblicos autorizados
+        run: |
+          mkdir -p app/src/main/assets
+
+          curl -L --fail --retry 3 \
+            "https://raw.githubusercontent.com/Projeto-Euaggelion/biblia.publica/main/versoes/alm1911/sql/alm1911.sqlite" \
+            -o app/src/main/assets/bible.sqlite
+
+          curl -L --fail --retry 3 \
+            "https://raw.githubusercontent.com/Projeto-Euaggelion/biblia.publica/main/versoes/blivre/sql/blivre.sqlite" \
+            -o app/src/main/assets/blivre.sqlite
+
+          curl -L --fail --retry 3 \
+            "https://raw.githubusercontent.com/Projeto-Euaggelion/biblia.publica/main/versoes/nva/sql/nva.sqlite" \
+            -o app/src/main/assets/nva.sqlite
+
+          test -s app/src/main/assets/bible.sqlite
+          test -s app/src/main/assets/blivre.sqlite
+          test -s app/src/main/assets/nva.sqlite
+
       - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar NDK e CMake
+        run: |
+          sdkmanager --install "ndk;27.2.12479018" "cmake;3.22.1"
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -27,7 +68,7 @@ jobs:
           gradle-version: 8.9
 
       - name: Compilar APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug --stacktrace
 
       - name: Salvar APK
         uses: actions/upload-artifact@v4
