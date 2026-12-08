@@ -1,6 +1,9 @@
 
 package br.com.palavradevida
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -11,18 +14,20 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 class EmanuelBrain(
+    context: Context,
     private val online: EmanuelOnline,
     private val offline: EmanuelOffline,
     private val memory: EmanuelMemory
 ) {
 
+    private val appContext = context.applicationContext
     private val sequence = AtomicLong(0)
 
     companion object {
-        private const val MAX_HISTORY = 2
         private const val MAX_RESEARCH_CHARS = 900
         private const val MAX_QUESTION_CHARS = 350
         private const val MAX_HISTORY_CHARS = 100
+        private const val MAX_HISTORY = 2
     }
 
     private val identity = """
@@ -30,7 +35,6 @@ class EmanuelBrain(
         Sua especialidade é Bíblia e teologia.
         Também responde sobre ciência, matemática, história e tecnologia.
         Seja natural, direto e respeitoso.
-        Analise a pergunta antes de responder.
         Não invente fatos ou fontes.
         Diferencie fatos de interpretações.
         Se não souber, admita.
@@ -42,44 +46,32 @@ class EmanuelBrain(
         RegexOption.IGNORE_CASE
     )
 
+    private val subjectPatterns = listOf(
+        Regex("""^(?:me fala|fale|me conte|conte|explique|quem foi|quem é|o que é|o que foi|como funciona|qual foi|qual é)\s+(?:sobre\s+)?(.+)$""", RegexOption.IGNORE_CASE)
+    )
+
     suspend fun answer(
         userText: String,
         mode: EmanuelMode
     ): EmanuelCoreReply {
 
         val question = userText.trim()
-
-        require(question.isNotEmpty()) {
-            "Digite uma mensagem."
-        }
+        require(question.isNotEmpty()) { "Digite uma mensagem." }
 
         val history = withContext(Dispatchers.IO) {
             memory.recallByCategory("chat")
-                .sortedWith(
-                    compareBy<EmanuelMemoryEntry>(
-                        { it.createdAt },
-                        { it.id }
-                    )
-                )
+                .sortedWith(compareBy<EmanuelMemoryEntry>({ it.createdAt }, { it.id }))
                 .takeLast(24)
                 .mapNotNull { entry ->
-
                     val separator = entry.value.indexOf('\n')
-
-                    if (separator <= 0) {
-                        return@mapNotNull null
-                    }
+                    if (separator <= 0) return@mapNotNull null
 
                     val role = entry.value.substring(0, separator)
                     val content = entry.value.substring(separator + 1)
 
                     when (role) {
-                        "USER" ->
-                            "Usuário: ${content.take(MAX_HISTORY_CHARS)}"
-
-                        "EMANUEL" ->
-                            "Emanuel: ${content.take(MAX_HISTORY_CHARS)}"
-
+                        "USER" -> "Usuário: ${content.take(MAX_HISTORY_CHARS)}"
+                        "EMANUEL" -> "Emanuel: ${content.take(MAX_HISTORY_CHARS)}"
                         else -> null
                     }
                 }
@@ -94,33 +86,35 @@ class EmanuelBrain(
             null
         }
 
-        val response = when (mode) {
-
-            EmanuelMode.ONLINE -> {
-                if (researchQuery != null) {
-                    requestOnline(
-                        question,
-                        researchQuery,
-                        history
-                    )
-                } else {
+        val response = if (researchQuery != null) {
+            if (hasInternet()) {
+                try {
+                    requestOnline(question, researchQuery, history)
+                } catch (e: Exception) {
                     requestOffline(
-                        buildPrompt(question, history)
+                        buildPrompt(
+                            question,
+                            history,
+                            extra = "A pesquisa online falhou: ${e.message}. " +
+                                "Responda com seu conhecimento local e avise que não conseguiu pesquisar."
+                        )
                     )
                 }
-            }
-
-            EmanuelMode.OFFLINE -> {
+            } else {
                 requestOffline(
-                    buildPrompt(question, history)
+                    buildPrompt(
+                        question,
+                        history,
+                        extra = "Não há conexão com a internet. Responda com seu conhecimento local e avise que não conseguiu pesquisar."
+                    )
                 )
             }
+        } else {
+            requestOffline(buildPrompt(question, history))
         }.trim()
 
         if (response.isBlank()) {
-            throw IOException(
-                "Emanuel não retornou uma resposta."
-            )
+            throw IOException("Emanuel não retornou uma resposta.")
         }
 
         saveMessage("EMANUEL", response)
@@ -132,22 +126,37 @@ class EmanuelBrain(
         )
     }
 
+    private fun hasInternet(): Boolean {
+        val manager = appContext.getSystemService(
+            Context.CONNECTIVITY_SERVICE
+        ) as ConnectivityManager
+
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+
+        return capabilities.hasCapability(
+            NetworkCapabilities.NET_CAPABILITY_INTERNET
+        ) && capabilities.hasCapability(
+            NetworkCapabilities.NET_CAPABILITY_VALIDATED
+        )
+    }
+
     private fun extractResearchQuery(question: String): String? {
-        val normalized = question.trim()
-            .lowercase(Locale.ROOT)
+        val normalized = question.trim().lowercase(Locale.ROOT)
 
-        val match = researchPattern.matchEntire(normalized)
-            ?: return null
-
-        val query = match.groupValues[1].trim()
-
-        if (query.isBlank()) {
-            throw IOException(
-                "Informe o assunto que Emanuel deve pesquisar."
-            )
+        val explicit = researchPattern.matchEntire(normalized)
+        if (explicit != null) {
+            return explicit.groupValues[1].trim().takeIf { it.isNotBlank() }
+                ?: throw IOException("Informe o assunto que Emanuel deve pesquisar.")
         }
 
-        return query
+        for (pattern in subjectPatterns) {
+            val match = pattern.matchEntire(normalized) ?: continue
+            val subject = match.groupValues[1].trim()
+            if (subject.isNotBlank()) return subject
+        }
+
+        return null
     }
 
     private suspend fun requestOnline(
@@ -155,42 +164,28 @@ class EmanuelBrain(
         researchQuery: String,
         history: List<String>
     ): String {
-
         val research = awaitResponse { success, failure ->
-            online.sendMessage(
-                researchQuery,
-                success,
-                failure
-            )
+            online.sendMessage(researchQuery, success, failure)
         }
 
         if (research.isBlank()) {
-            throw IOException(
-                "A pesquisa online não retornou informações."
-            )
+            throw IOException("A pesquisa online não retornou informações.")
         }
 
-        val prompt = buildPrompt(
-            question = question,
-            history = history,
-            research = research.take(MAX_RESEARCH_CHARS)
+        return requestOffline(
+            buildPrompt(
+                question,
+                history,
+                research = research.take(MAX_RESEARCH_CHARS)
+            )
         )
-
-        return requestOffline(prompt)
     }
 
-    private suspend fun requestOffline(
-        prompt: String
-    ): String {
-
+    private suspend fun requestOffline(prompt: String): String {
         offline.clearConversation()
 
         val response = awaitResponse { success, failure ->
-            offline.sendMessage(
-                prompt,
-                success,
-                failure
-            )
+            offline.sendMessage(prompt, success, failure)
         }
 
         if (response.startsWith("ERRO_NATIVE:")) {
@@ -203,89 +198,61 @@ class EmanuelBrain(
     private fun buildPrompt(
         question: String,
         history: List<String>,
-        research: String? = null
-    ): String {
+        research: String? = null,
+        extra: String? = null
+    ): String = buildString {
+        appendLine(identity)
 
-        return buildString {
-
-            appendLine(identity)
-
-            if (history.isNotEmpty()) {
-                appendLine()
-                appendLine("CONTEXTO RECENTE:")
-
-                history.forEach {
-                    appendLine(it)
-                }
-            }
-
-            if (!research.isNullOrBlank()) {
-                appendLine()
-                appendLine("RESULTADOS DA PESQUISA:")
-                appendLine(research)
-                appendLine()
-                appendLine(
-                    "Responda usando os resultados como referência. " +
-                    "Não invente informações nem fontes. " +
-                    "Se os resultados forem insuficientes, informe isso."
-                )
-            }
-
+        if (history.isNotEmpty()) {
             appendLine()
-            appendLine("PERGUNTA:")
-            appendLine(question.take(MAX_QUESTION_CHARS))
-
-            appendLine()
-            append(
-                "Responda diretamente e com clareza."
-            )
+            appendLine("CONTEXTO RECENTE:")
+            history.forEach { appendLine(it) }
         }
+
+        if (!research.isNullOrBlank()) {
+            appendLine()
+            appendLine("RESULTADOS DA PESQUISA:")
+            appendLine(research)
+            appendLine("Use os resultados como referência. Não invente fontes.")
+        }
+
+        if (!extra.isNullOrBlank()) {
+            appendLine()
+            appendLine(extra)
+        }
+
+        appendLine()
+        appendLine("PERGUNTA:")
+        appendLine(question.take(MAX_QUESTION_CHARS))
+        appendLine()
+        append("Responda diretamente e com clareza.")
     }
 
     private suspend fun awaitResponse(
-        send: (
-            (String) -> Unit,
-            (String) -> Unit
-        ) -> Unit
+        send: ((String) -> Unit, (String) -> Unit) -> Unit
     ): String = suspendCancellableCoroutine { continuation ->
-
         send(
             { result ->
-                if (continuation.isActive) {
-                    continuation.resume(result)
-                }
+                if (continuation.isActive) continuation.resume(result)
             },
             { error ->
                 if (continuation.isActive) {
-                    continuation.resumeWithException(
-                        IOException(error)
-                    )
+                    continuation.resumeWithException(IOException(error))
                 }
             }
         )
     }
 
-    private suspend fun saveMessage(
-        role: String,
-        text: String
-    ) {
+    private suspend fun saveMessage(role: String, text: String) {
         withContext(Dispatchers.IO) {
-
-            val key =
-                "brain_${System.currentTimeMillis()}_" +
-                sequence.incrementAndGet()
-
+            val key = "brain_${System.currentTimeMillis()}_${sequence.incrementAndGet()}"
             val saved = memory.remember(
                 key = key,
                 value = "$role\n$text",
                 category = "chat"
             )
 
-            if (!saved) {
-                throw IOException(
-                    "Não foi possível salvar a conversa."
-                )
-            }
+            if (!saved) throw IOException("Não foi possível salvar a conversa.")
         }
     }
 }
