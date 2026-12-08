@@ -17,6 +17,8 @@ class EmanuelOffline(
     companion object {
         const val DEFAULT_LOCAL_ENDPOINT =
             "http://127.0.0.1:8080/v1/chat/completions"
+
+        private const val MAX_TOKENS = 96
     }
 
     private val nativeEngine = EmanuelNative()
@@ -41,10 +43,10 @@ class EmanuelOffline(
                     context.applicationContext
                 )
 
-                if (!nativeLoaded) {
-                    loadingError = nativeEngine.lastError
+                loadingError = if (nativeLoaded) {
+                    ""
                 } else {
-                    loadingError = ""
+                    nativeEngine.lastError
                 }
 
             } catch (e: Exception) {
@@ -88,12 +90,9 @@ class EmanuelOffline(
             }
 
             try {
-                // O EmanuelBrain já prepara a identidade,
-                // o histórico, a pergunta e a pesquisa.
-                // Aqui enviamos o prompt completo ao modelo.
                 val response = nativeEngine.generate(
                     prompt = message,
-                    maxTokens = 256
+                    maxTokens = MAX_TOKENS
                 )
 
                 if (closed) return@execute
@@ -139,20 +138,19 @@ class EmanuelOffline(
 
     fun clearConversation() {
         // O histórico é administrado pelo EmanuelBrain.
-        // O contexto do modelo é limpo a cada geração no JNI.
+        // O contexto neural é limpo pelo JNI.
     }
 
     fun close() {
-        if (!closed) {
-            closed = true
+        if (closed) return
 
-            // Descarrega o modelo depois de qualquer geração em andamento.
-            executor.execute {
-                nativeEngine.unload()
-                nativeLoaded = false
-            }
+        closed = true
 
-            executor.shutdown()
+        executor.execute {
+            nativeEngine.unload()
+            nativeLoaded = false
         }
+
+        executor.shutdown()
     }
 }
