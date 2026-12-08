@@ -15,14 +15,23 @@ jobs:
       - name: Baixar projeto
         uses: actions/checkout@v4
 
+      - name: Preparar pasta C++
+        run: |
+          mkdir -p app/src/main/cpp
+          rm -rf app/src/main/cpp/llama.cpp
+
       - name: Baixar mecanismo llama.cpp
         run: |
           git clone --depth 1 --recurse-submodules \
             https://github.com/ggml-org/llama.cpp.git \
             app/src/main/cpp/llama.cpp
 
+          git -C app/src/main/cpp/llama.cpp submodule update --init --recursive
+
           test -f app/src/main/cpp/llama.cpp/CMakeLists.txt
-          echo "llama.cpp encontrado com sucesso"
+          test -f app/src/main/cpp/llama.cpp/ggml/CMakeLists.txt
+
+          echo "llama.cpp e ggml encontrados"
 
       - name: Baixar bancos bíblicos autorizados
         run: |
