@@ -25,7 +25,9 @@ class EmanuelNative {
     @Volatile
     private var loaded = false
 
-    private external fun nativeLoadModel(modelPath: String): Boolean
+    private external fun nativeLoadModel(
+        modelPath: String
+    ): Boolean
 
     private external fun nativeGenerate(
         prompt: String,
@@ -50,7 +52,9 @@ class EmanuelNative {
                 return false
             }
 
-            loaded = nativeLoadModel(modelFile.absolutePath)
+            loaded = nativeLoadModel(
+                modelFile.absolutePath
+            )
 
             lastError = if (loaded) {
                 ""
@@ -76,7 +80,7 @@ class EmanuelNative {
     @Synchronized
     fun generate(
         prompt: String,
-        maxTokens: Int = 256
+        maxTokens: Int = 96
     ): String {
         if (!loaded) {
             return "ERRO_NATIVE: O modelo não está carregado."
@@ -89,7 +93,7 @@ class EmanuelNative {
         return try {
             val response = nativeGenerate(
                 prompt,
-                maxTokens.coerceIn(1, 256)
+                maxTokens.coerceIn(1, 96)
             )
 
             if (response.isBlank()) {
