@@ -34,7 +34,9 @@ class EmanuelOnline(
         onError: (String) -> Unit
     ) {
         if (closed) {
-            onError("Emanuel online está fechado.")
+            onMain {
+                onError("Emanuel online está fechado.")
+            }
             return
         }
 
@@ -107,9 +109,10 @@ class EmanuelOnline(
             snippets[id] = snippet
         }
 
+        // IDs separados por |, conforme exigido pela Wikipedia.
         val extractsUrl =
             "$SEARCH_URL?action=query" +
-            "&pageids=${pageIds.joinToString(",")}" +
+            "&pageids=${encode(pageIds.joinToString("|"))}" +
             "&prop=extracts" +
             "&explaintext=1" +
             "&exintro=1" +
