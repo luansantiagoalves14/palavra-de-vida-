@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.Executors
 
+@Suppress("UNUSED_PARAMETER")
 class EmanuelOffline(
     context: Context,
     private val model: String = "emanuel",
@@ -32,7 +33,6 @@ class EmanuelOffline(
     private var loadingError = "O modelo ainda não foi carregado."
 
     init {
-        // Carrega o modelo fora da thread da interface.
         executor.execute {
             if (closed) return@execute
 
@@ -43,7 +43,10 @@ class EmanuelOffline(
 
                 if (!nativeLoaded) {
                     loadingError = nativeEngine.lastError
+                } else {
+                    loadingError = ""
                 }
+
             } catch (e: Exception) {
                 nativeLoaded = false
                 loadingError = e.message
@@ -58,12 +61,18 @@ class EmanuelOffline(
         onError: (String) -> Unit
     ) {
         if (closed) {
-            onError("O Emanuel offline está fechado.")
+            deliverError(
+                "O Emanuel offline está fechado.",
+                onError
+            )
             return
         }
 
         if (message.isBlank()) {
-            onError("Digite uma mensagem.")
+            deliverError(
+                "Digite uma mensagem.",
+                onError
+            )
             return
         }
 
@@ -79,27 +88,11 @@ class EmanuelOffline(
             }
 
             try {
-                val memory = memoryContext()
-
-                val prompt = buildString {
-                    appendLine(EmanuelIdentity.SYSTEM_PROMPT)
-
-                    if (memory.isNotBlank()) {
-                        appendLine()
-                        appendLine("MEMÓRIA COMPARTILHADA:")
-                        appendLine(memory)
-                    }
-
-                    appendLine()
-                    appendLine("MENSAGEM DO USUÁRIO:")
-                    appendLine(message)
-
-                    appendLine()
-                    appendLine("RESPOSTA DO EMANUEL:")
-                }
-
+                // O EmanuelBrain já prepara a identidade,
+                // o histórico, a pergunta e a pesquisa.
+                // Aqui enviamos o prompt completo ao modelo.
                 val response = nativeEngine.generate(
-                    prompt = prompt,
+                    prompt = message,
                     maxTokens = 256
                 )
 
@@ -125,7 +118,8 @@ class EmanuelOffline(
 
             } catch (e: Exception) {
                 deliverError(
-                    e.message ?: "Erro ao executar o modelo local.",
+                    e.message
+                        ?: "Erro ao executar o modelo local.",
                     onError
                 )
             }
@@ -144,16 +138,21 @@ class EmanuelOffline(
     }
 
     fun clearConversation() {
-        // A memória compartilhada continua sendo administrada
-        // pelo EmanuelBrain.
+        // O histórico é administrado pelo EmanuelBrain.
+        // O contexto do modelo é limpo a cada geração no JNI.
     }
 
     fun close() {
         if (!closed) {
             closed = true
-            executor.shutdownNow()
-            nativeEngine.unload()
-            nativeLoaded = false
+
+            // Descarrega o modelo depois de qualquer geração em andamento.
+            executor.execute {
+                nativeEngine.unload()
+                nativeLoaded = false
+            }
+
+            executor.shutdown()
         }
     }
 }
