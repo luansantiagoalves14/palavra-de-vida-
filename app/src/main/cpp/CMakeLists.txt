@@ -15,16 +15,12 @@ set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
 set(GGML_METAL OFF CACHE BOOL "" FORCE)
 
 # Desativar componentes desnecessários
-set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
-set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
-set(LLAMA_BUILD_UI OFF CACHE BOOL "" FORCE)
-set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
 
-# Compilar o mecanismo neural
+# Compilar llama.cpp
 add_subdirectory(llama.cpp)
 
 # Biblioteca nativa do Emanuel
@@ -32,12 +28,10 @@ add_library(emanuel SHARED
     emanuel_jni.cpp
 )
 
-# Cabeçalhos do llama.cpp
 target_include_directories(emanuel PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp/include
 )
 
-# Bibliotecas necessárias
 target_link_libraries(emanuel
     PRIVATE
     llama
