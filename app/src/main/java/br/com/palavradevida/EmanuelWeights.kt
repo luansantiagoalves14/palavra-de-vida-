@@ -7,7 +7,7 @@ import java.io.FileOutputStream
 
 object EmanuelWeights {
 
-    private const val FILE_NAME = "emanuel.gguf"
+    private const val FILE_NAME = "Emanuel-Qwen.gguf"
 
     fun install(context: Context): File {
         val destination = File(context.filesDir, FILE_NAME)
@@ -16,7 +16,10 @@ object EmanuelWeights {
             return destination
         }
 
-        val temporary = File(context.filesDir, "$FILE_NAME.tmp")
+        val temporary = File(
+            context.filesDir,
+            "$FILE_NAME.tmp"
+        )
 
         try {
             context.assets.open(FILE_NAME).use { input ->
@@ -27,7 +30,9 @@ object EmanuelWeights {
             }
 
             if (!temporary.renameTo(destination)) {
-                throw IllegalStateException("Não foi possível instalar o modelo.")
+                throw IllegalStateException(
+                    "Não foi possível instalar o modelo Qwen."
+                )
             }
 
             return destination
