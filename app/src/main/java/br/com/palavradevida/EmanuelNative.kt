@@ -6,8 +6,15 @@ import android.content.Context
 class EmanuelNative {
 
     companion object {
-        init {
-            System.loadLibrary("emanuel")
+        @Volatile
+        private var libraryLoaded = false
+
+        @Synchronized
+        private fun ensureLibraryLoaded() {
+            if (!libraryLoaded) {
+                System.loadLibrary("emanuel")
+                libraryLoaded = true
+            }
         }
     }
 
@@ -18,9 +25,7 @@ class EmanuelNative {
     @Volatile
     private var loaded = false
 
-    private external fun nativeLoadModel(
-        modelPath: String
-    ): Boolean
+    private external fun nativeLoadModel(modelPath: String): Boolean
 
     private external fun nativeGenerate(
         prompt: String,
@@ -34,29 +39,31 @@ class EmanuelNative {
         if (loaded) return true
 
         return try {
+            ensureLibraryLoaded()
+
             val modelFile = EmanuelWeights.install(
                 context.applicationContext
             )
 
-            if (!modelFile.exists()) {
-                lastError = "Arquivo GGUF não encontrado: ${modelFile.absolutePath}"
-                return false
-            }
-
-            if (modelFile.length() == 0L) {
-                lastError = "O arquivo GGUF está vazio."
+            if (!modelFile.exists() || modelFile.length() == 0L) {
+                lastError = "Arquivo GGUF ausente ou vazio."
                 return false
             }
 
             loaded = nativeLoadModel(modelFile.absolutePath)
 
-            if (!loaded) {
-                lastError = "O JNI não conseguiu carregar o modelo GGUF."
+            lastError = if (loaded) {
+                ""
             } else {
-                lastError = ""
+                "O JNI não conseguiu carregar o modelo GGUF."
             }
 
             loaded
+
+        } catch (e: UnsatisfiedLinkError) {
+            loaded = false
+            lastError = "Biblioteca nativa indisponível: ${e.message}"
+            false
 
         } catch (e: Exception) {
             loaded = false
@@ -80,10 +87,19 @@ class EmanuelNative {
         }
 
         return try {
-            nativeGenerate(
+            val response = nativeGenerate(
                 prompt,
-                maxTokens.coerceIn(1, 2048)
-            ) ?: "ERRO_NATIVE: O modelo retornou nulo."
+                maxTokens.coerceIn(1, 256)
+            )
+
+            if (response.isBlank()) {
+                "ERRO_NATIVE: O modelo retornou uma resposta vazia."
+            } else {
+                response
+            }
+
+        } catch (e: UnsatisfiedLinkError) {
+            "ERRO_NATIVE: Biblioteca JNI indisponível: ${e.message}"
 
         } catch (e: Exception) {
             "ERRO_NATIVE: ${e.message ?: "Falha na geração."}"
@@ -96,8 +112,11 @@ class EmanuelNative {
 
         try {
             nativeUnloadModel()
+        } catch (e: UnsatisfiedLinkError) {
+            lastError = "Erro ao acessar a biblioteca nativa: ${e.message}"
         } catch (e: Exception) {
-            lastError = e.message ?: "Erro ao descarregar o modelo."
+            lastError = e.message
+                ?: "Erro ao descarregar o modelo."
         } finally {
             loaded = false
         }
