@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -19,7 +20,7 @@ class EmanuelBrain(
 
     companion object {
         private const val MAX_HISTORY = 2
-        private const val MAX_RESEARCH_CHARS = 220
+        private const val MAX_RESEARCH_CHARS = 900
         private const val MAX_QUESTION_CHARS = 350
         private const val MAX_HISTORY_CHARS = 100
     }
@@ -35,6 +36,11 @@ class EmanuelBrain(
         Se não souber, admita.
         Preserve sua identidade online e offline.
     """.trimIndent()
+
+    private val researchPattern = Regex(
+        """^(?:por favor[, ]*)?(?:pesquise(?: na internet| na wikipedia)?|pesquisa(?: na internet| na wikipedia)?|faça uma pesquisa(?: na internet| na wikipedia)?|procure(?: na internet| na wikipedia)?|busque(?: na internet| na wikipedia)?|investigue(?: na internet| na wikipedia)?)\s*(?:sobre\s+|a respeito de\s+)?(.*)$""",
+        RegexOption.IGNORE_CASE
+    )
 
     suspend fun answer(
         userText: String,
@@ -58,18 +64,14 @@ class EmanuelBrain(
                 .takeLast(24)
                 .mapNotNull { entry ->
 
-                    val separator =
-                        entry.value.indexOf('\n')
+                    val separator = entry.value.indexOf('\n')
 
                     if (separator <= 0) {
                         return@mapNotNull null
                     }
 
-                    val role =
-                        entry.value.substring(0, separator)
-
-                    val content =
-                        entry.value.substring(separator + 1)
+                    val role = entry.value.substring(0, separator)
+                    val content = entry.value.substring(separator + 1)
 
                     when (role) {
                         "USER" ->
@@ -86,18 +88,31 @@ class EmanuelBrain(
 
         saveMessage("USER", question)
 
+        val researchQuery = if (mode == EmanuelMode.ONLINE) {
+            extractResearchQuery(question)
+        } else {
+            null
+        }
+
         val response = when (mode) {
 
             EmanuelMode.ONLINE -> {
-                requestOnline(question, history)
+                if (researchQuery != null) {
+                    requestOnline(
+                        question,
+                        researchQuery,
+                        history
+                    )
+                } else {
+                    requestOffline(
+                        buildPrompt(question, history)
+                    )
+                }
             }
 
             EmanuelMode.OFFLINE -> {
                 requestOffline(
-                    buildPrompt(
-                        question,
-                        history
-                    )
+                    buildPrompt(question, history)
                 )
             }
         }.trim()
@@ -113,18 +128,37 @@ class EmanuelBrain(
         return EmanuelCoreReply(
             text = response,
             confidence = 0.5f,
-            needsVerification = mode == EmanuelMode.ONLINE
+            needsVerification = researchQuery != null
         )
+    }
+
+    private fun extractResearchQuery(question: String): String? {
+        val normalized = question.trim()
+            .lowercase(Locale.ROOT)
+
+        val match = researchPattern.matchEntire(normalized)
+            ?: return null
+
+        val query = match.groupValues[1].trim()
+
+        if (query.isBlank()) {
+            throw IOException(
+                "Informe o assunto que Emanuel deve pesquisar."
+            )
+        }
+
+        return query
     }
 
     private suspend fun requestOnline(
         question: String,
+        researchQuery: String,
         history: List<String>
     ): String {
 
         val research = awaitResponse { success, failure ->
             online.sendMessage(
-                question,
+                researchQuery,
                 success,
                 failure
             )
@@ -187,11 +221,13 @@ class EmanuelBrain(
 
             if (!research.isNullOrBlank()) {
                 appendLine()
-                appendLine("PESQUISA:")
+                appendLine("RESULTADOS DA PESQUISA:")
                 appendLine(research)
+                appendLine()
                 appendLine(
-                    "Use a pesquisa como referência, " +
-                    "não invente informações."
+                    "Responda usando os resultados como referência. " +
+                    "Não invente informações nem fontes. " +
+                    "Se os resultados forem insuficientes, informe isso."
                 )
             }
 
