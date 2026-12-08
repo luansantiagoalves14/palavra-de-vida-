@@ -47,7 +47,7 @@ class EmanuelOnline(
 
         executor.execute {
             try {
-                val results = searchInternet(message)
+                val results = searchInternet(message.trim())
 
                 onMain {
                     onResponse(results)
@@ -57,7 +57,7 @@ class EmanuelOnline(
                 onMain {
                     onError(
                         error.message
-                            ?: "Não foi possível pesquisar na internet."
+                            ?: "Não foi possível pesquisar na Wikipedia."
                     )
                 }
             }
@@ -66,21 +66,24 @@ class EmanuelOnline(
 
     private fun searchInternet(query: String): String {
 
-        val encodedQuery = encode(query)
-
         val searchUrl =
             "$SEARCH_URL?action=query" +
             "&list=search" +
-            "&srsearch=$encodedQuery" +
+            "&srsearch=${encode(query)}" +
             "&format=json" +
+            "&formatversion=1" +
             "&utf8=1" +
             "&srlimit=5"
 
         val searchJson = request(searchUrl)
 
-        val searchResults = searchJson
-            .getJSONObject("query")
-            .getJSONArray("search")
+        val searchData = searchJson.optJSONObject("query")
+            ?: throw Exception(apiError(searchJson))
+
+        val searchResults = searchData.optJSONArray("search")
+            ?: throw Exception(
+                "A Wikipedia não retornou resultados válidos."
+            )
 
         if (searchResults.length() == 0) {
             return "Não encontrei resultados na Wikipedia em português."
@@ -93,8 +96,8 @@ class EmanuelOnline(
         for (i in 0 until searchResults.length()) {
             val item = searchResults.getJSONObject(i)
 
-            val id = item.getString("pageid").toString()
-            val title = item.getString("title")
+            val id = item.getInt("pageid").toString()
+            val title = item.optString("title", "Resultado")
             val snippet = cleanHtml(
                 item.optString("snippet", "")
             )
@@ -110,13 +113,18 @@ class EmanuelOnline(
             "&prop=extracts" +
             "&explaintext=1" +
             "&exintro=1" +
-            "&format=json"
+            "&format=json" +
+            "&formatversion=1"
 
         val extractsJson = request(extractsUrl)
 
-        val pages = extractsJson
-            .getJSONObject("query")
-            .getJSONObject("pages")
+        val extractsData = extractsJson.optJSONObject("query")
+            ?: throw Exception(apiError(extractsJson))
+
+        val pages = extractsData.optJSONObject("pages")
+            ?: throw Exception(
+                "A Wikipedia não retornou os textos das páginas."
+            )
 
         val output = StringBuilder()
 
@@ -140,17 +148,21 @@ class EmanuelOnline(
             }
 
             output.appendLine("ASSUNTO: $title")
-            output.appendLine(content)
+            output.appendLine(
+                content.ifBlank { "Texto não disponível." }
+            )
+
             output.appendLine(
                 "Fonte: https://pt.wikipedia.org/wiki/" +
                 encode(title).replace("+", "_")
             )
+
             output.appendLine()
         }
 
         output.appendLine(
-            "Observação: estes são dados encontrados na internet. " +
-            "Verifique as fontes antes de tratar uma informação como certa."
+            "Use essas informações como material de pesquisa. " +
+            "Não trate informações não confirmadas como fatos."
         )
 
         return output.toString().trim()
@@ -176,6 +188,11 @@ class EmanuelOnline(
                 "application/json"
             )
 
+            connection.setRequestProperty(
+                "Accept-Language",
+                "pt-BR,pt;q=0.9"
+            )
+
             val status = connection.responseCode
 
             val response = (
@@ -189,14 +206,34 @@ class EmanuelOnline(
             }.orEmpty()
 
             if (status !in 200..299) {
-                throw Exception("Erro HTTP $status ao pesquisar.")
+                val detail = try {
+                    apiError(JSONObject(response))
+                } catch (_: Exception) {
+                    "Resposta inválida do servidor."
+                }
+
+                throw Exception("Erro HTTP $status: $detail")
             }
 
-            return JSONObject(response)
+            return try {
+                JSONObject(response)
+            } catch (_: Exception) {
+                throw Exception(
+                    "A Wikipedia retornou uma resposta inválida."
+                )
+            }
 
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun apiError(json: JSONObject): String {
+        val error = json.optJSONObject("error")
+
+        return error?.optString("info")
+            ?.takeIf { it.isNotBlank() }
+            ?: "A API da Wikipedia não retornou o campo query."
     }
 
     private fun cleanHtml(value: String): String {
