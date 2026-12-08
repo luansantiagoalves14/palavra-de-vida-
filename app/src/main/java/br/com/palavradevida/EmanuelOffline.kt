@@ -32,27 +32,32 @@ class EmanuelOffline(
     private var nativeLoaded = false
 
     @Volatile
-    private var loadingError = "O modelo ainda não foi carregado."
+    private var loadingError =
+        "O modelo ainda não foi carregado."
+
+    @Volatile
+    private var loading = true
 
     init {
         executor.execute {
-            if (closed) return@execute
-
             try {
-                nativeLoaded = nativeEngine.load(
-                    context.applicationContext
-                )
+                if (!closed) {
+                    nativeLoaded = nativeEngine.load(
+                        context.applicationContext
+                    )
 
-                loadingError = if (nativeLoaded) {
-                    ""
-                } else {
-                    nativeEngine.lastError
+                    loadingError = if (nativeLoaded) {
+                        ""
+                    } else {
+                        nativeEngine.lastError
+                    }
                 }
-
             } catch (e: Exception) {
                 nativeLoaded = false
                 loadingError = e.message
                     ?: "Falha ao carregar o modelo GGUF."
+            } finally {
+                loading = false
             }
         }
     }
@@ -80,6 +85,14 @@ class EmanuelOffline(
 
         executor.execute {
             if (closed) return@execute
+
+            if (loading) {
+                deliverError(
+                    "O Emanuel ainda está carregando o modelo. Aguarde um instante.",
+                    onError
+                )
+                return@execute
+            }
 
             if (!nativeLoaded) {
                 deliverError(
