@@ -29,6 +29,19 @@ jobs:
           test -f app/src/main/cpp/llama.cpp/CMakeLists.txt
           test -f app/src/main/cpp/llama.cpp/ggml/CMakeLists.txt
 
+      - name: Preparar modelo Emanuel
+        run: |
+          mkdir -p app/src/main/assets
+
+          test -s "aplicativo/src/principal/ativos/Emanuel.gguf"
+
+          cp "aplicativo/src/principal/ativos/Emanuel.gguf" \
+             "app/src/main/assets/emanuel.gguf"
+
+          test -s app/src/main/assets/emanuel.gguf
+
+          echo "Modelo Emanuel preparado."
+
       - name: Baixar bancos bíblicos autorizados
         run: |
           mkdir -p app/src/main/assets
