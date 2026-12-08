@@ -29,13 +29,16 @@ jobs:
           test -f app/src/main/cpp/llama.cpp/CMakeLists.txt
           test -f app/src/main/cpp/llama.cpp/ggml/CMakeLists.txt
 
-      - name: Preparar modelo Emanuel
+      - name: Baixar modelo Emanuel
         run: |
-          test -s app/src/main/assets/Emanuel.gguf
-          cp app/src/main/assets/Emanuel.gguf \
-             app/src/main/assets/emanuel.gguf
+          mkdir -p app/src/main/assets
+
+          curl -L --fail --retry 3 \
+            "https://huggingface.co/mradermacher/Qwen2.5-0.5B-Portuguese-v2-GGUF/resolve/main/Qwen2.5-0.5B-Portuguese-v2.Q4_K_M.gguf" \
+            -o app/src/main/assets/emanuel.gguf
+
           test -s app/src/main/assets/emanuel.gguf
-          echo "Modelo Emanuel preparado."
+          ls -lh app/src/main/assets/emanuel.gguf
 
       - name: Baixar bancos bíblicos autorizados
         run: |
