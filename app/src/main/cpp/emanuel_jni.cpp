@@ -27,7 +27,6 @@ static jstring nativeError(
 }
 
 static void releaseModel() {
-
     if (g_context != nullptr) {
         llama_free(g_context);
         g_context = nullptr;
@@ -49,7 +48,6 @@ Java_br_com_palavradevida_EmanuelNative_nativeLoadModel(
     jobject,
     jstring modelPath
 ) {
-
     std::lock_guard<std::mutex> lock(g_mutex);
 
     if (modelPath == nullptr) {
@@ -118,13 +116,11 @@ Java_br_com_palavradevida_EmanuelNative_nativeGenerate(
     jstring prompt,
     jint maxTokens
 ) {
-
     std::lock_guard<std::mutex> lock(g_mutex);
 
     if (g_model == nullptr ||
         g_context == nullptr ||
         g_vocab == nullptr) {
-
         return nativeError(
             env,
             "O modelo não está carregado."
@@ -159,11 +155,13 @@ Java_br_com_palavradevida_EmanuelNative_nativeGenerate(
         );
     }
 
-    // Formato de conversa do Stentor.
+    // Formato ChatML utilizado pelo Qwen 2.5.
     std::string formattedPrompt =
-        "[INST] " + promptText + " [/INST]";
+        "<|im_start|>user\n" +
+        promptText +
+        "\n<|im_end|>\n"
+        "<|im_start|>assistant\n";
 
-    // Limpar contexto anterior.
     llama_memory_clear(
         llama_get_memory(g_context),
         true
@@ -191,7 +189,6 @@ Java_br_com_palavradevida_EmanuelNative_nativeGenerate(
 
     if (tokenCount <= 0 ||
         tokenCount >= CONTEXT_SIZE) {
-
         return nativeError(
             env,
             "O prompt ultrapassou o contexto de 512 tokens."
@@ -219,7 +216,6 @@ Java_br_com_palavradevida_EmanuelNative_nativeGenerate(
 
     tokens.resize(actualCount);
 
-    // Reservar espaço para a resposta.
     int availableTokens =
         CONTEXT_SIZE - actualCount;
 
@@ -236,6 +232,58 @@ Java_br_com_palavradevida_EmanuelNative_nativeGenerate(
         availableTokens
     });
 
+    // Criar cadeia de geração.
+    llama_sampler_chain_params samplerParams =
+        llama_sampler_chain_default_params();
+
+    llama_sampler* sampler =
+        llama_sampler_chain_init(samplerParams);
+
+    if (sampler == nullptr) {
+        return nativeError(
+            env,
+            "Não foi possível inicializar a geração."
+        );
+    }
+
+    // Penalidade para reduzir repetições.
+    llama_sampler_chain_add(
+        sampler,
+        llama_sampler_init_penalties(
+            llama_vocab_n_tokens(g_vocab),
+            64,
+            1.12f,
+            0.0f,
+            0.0f
+        )
+    );
+
+    // Controle de variedade.
+    llama_sampler_chain_add(
+        sampler,
+        llama_sampler_init_top_k(40)
+    );
+
+    llama_sampler_chain_add(
+        sampler,
+        llama_sampler_init_top_p(0.90f, 1)
+    );
+
+    llama_sampler_chain_add(
+        sampler,
+        llama_sampler_init_temp(0.70f)
+    );
+
+    llama_sampler_chain_add(
+        sampler,
+        llama_sampler_init_dist(LLAMA_DEFAULT_SEED)
+    );
+
+    // Registrar tokens do prompt para a penalidade.
+    for (const llama_token token : tokens) {
+        llama_sampler_accept(sampler, token);
+    }
+
     // Processar entrada.
     llama_batch batch = llama_batch_get_one(
         tokens.data(),
@@ -243,6 +291,8 @@ Java_br_com_palavradevida_EmanuelNative_nativeGenerate(
     );
 
     if (llama_decode(g_context, batch) != 0) {
+        llama_sampler_free(sampler);
+
         return nativeError(
             env,
             "Falha ao processar o contexto."
@@ -251,32 +301,15 @@ Java_br_com_palavradevida_EmanuelNative_nativeGenerate(
 
     std::string response;
 
-    // Geração de tokens.
+    // Gerar resposta.
     for (int i = 0; i < generationLimit; i++) {
 
-        float* logits = llama_get_logits_ith(
-            g_context,
-            -1
-        );
-
-        if (logits == nullptr) {
-            break;
-        }
-
-        const int vocabSize =
-            llama_vocab_n_tokens(g_vocab);
-
-        llama_token nextToken = 0;
-        float bestScore = -1e30f;
-
-        // Seleção gulosa.
-        for (int t = 0; t < vocabSize; t++) {
-
-            if (logits[t] > bestScore) {
-                bestScore = logits[t];
-                nextToken = t;
-            }
-        }
+        llama_token nextToken =
+            llama_sampler_sample(
+                sampler,
+                g_context,
+                -1
+            );
 
         if (llama_vocab_is_eog(
             g_vocab,
@@ -285,7 +318,7 @@ Java_br_com_palavradevida_EmanuelNative_nativeGenerate(
             break;
         }
 
-        char piece[512];
+        char piece[4096];
 
         int32_t pieceSize = llama_token_to_piece(
             g_vocab,
@@ -312,6 +345,8 @@ Java_br_com_palavradevida_EmanuelNative_nativeGenerate(
         }
     }
 
+    llama_sampler_free(sampler);
+
     if (response.empty()) {
         return nativeError(
             env,
@@ -329,7 +364,6 @@ Java_br_com_palavradevida_EmanuelNative_nativeUnloadModel(
     JNIEnv*,
     jobject
 ) {
-
     std::lock_guard<std::mutex> lock(g_mutex);
 
     releaseModel();
