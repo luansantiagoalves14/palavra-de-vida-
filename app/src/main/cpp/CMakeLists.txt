@@ -5,6 +5,7 @@ project(EmanuelNative LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Configurações para Android
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
@@ -14,13 +15,16 @@ set(GGML_CUDA OFF CACHE BOOL "" FORCE)
 set(GGML_VULKAN OFF CACHE BOOL "" FORCE)
 set(GGML_METAL OFF CACHE BOOL "" FORCE)
 
+# Evitar dependências externas desnecessárias
+set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
+
 # Desativar componentes desnecessários
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 
-# Compilar llama.cpp
+# Compilar mecanismo llama.cpp
 add_subdirectory(llama.cpp)
 
 # Biblioteca nativa do Emanuel
