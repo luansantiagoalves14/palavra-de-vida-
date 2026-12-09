@@ -48,51 +48,46 @@ fun EmanuelChat(
     val gold = Color(0xFFD9B66F)
     val cream = Color(0xFFF2EBDD)
 
-    // Recupera o histórico salvo no banco compartilhado pelos dois modos.
+    // Carrega o histórico persistido na memória compartilhada.
     LaunchedEffect(memory) {
         historyLoaded = false
-
         try {
             val savedMessages = withContext(Dispatchers.IO) {
                 memory.recallByCategory("chat")
             }
 
             messages.clear()
-
-            savedMessages
-                .sortedWith(compareBy<EmanuelMemoryEntry>({ it.createdAt }, { it.id }))
-                .forEach { entry ->
-                    val separator = entry.value.indexOf('\n')
-
-                    if (separator > 0) {
-                        val role = entry.value.substring(0, separator)
-                        val messageText = entry.value.substring(separator + 1)
-
-                        if (messageText.isNotBlank() && (role == "USER" || role == "EMANUEL")) {
-                            messages.add(
-                                EmanuelChatMessage(
-                                    text = messageText,
-                                    isUser = role == "USER"
-                                )
+            savedMessages.forEach { entry ->
+                val separator = entry.value.indexOf('\n')
+                if (separator > 0) {
+                    val role = entry.value.substring(0, separator)
+                    val messageText = entry.value.substring(separator + 1)
+                    if (messageText.isNotBlank() &&
+                        (role == "USER" || role == "EMANUEL")
+                    ) {
+                        messages.add(
+                            EmanuelChatMessage(
+                                text = messageText,
+                                isUser = role == "USER"
                             )
-                        }
+                        )
                     }
                 }
+            }
 
             historyLoaded = true
-
             if (messages.isNotEmpty()) {
                 listState.animateScrollToItem(messages.lastIndex)
             }
         } catch (exception: Exception) {
-            error = "Não foi possível recuperar a conversa: ${exception.message ?: "erro de memória"}"
+            error = "Não foi possível recuperar a conversa: " +
+                (exception.message ?: "erro de memória")
             historyLoaded = true
         }
     }
 
     fun sendMessage() {
         val text = input.trim()
-
         if (text.isEmpty() || loading || !historyLoaded) return
 
         messages.add(EmanuelChatMessage(text, true))
@@ -102,11 +97,32 @@ fun EmanuelChat(
 
         scope.launch {
             try {
+                // Persiste a pergunta antes de chamar o cérebro do Emanuel.
+                val userSaved = withContext(Dispatchers.IO) {
+                    memory.saveChatMessage("USER", text)
+                }
+                if (!userSaved) {
+                    error = "Não foi possível salvar sua mensagem na memória."
+                }
+
+                // O Brain continua responsável por escolher o processamento.
                 val reply = brain.answer(text, mode)
-                messages.add(EmanuelChatMessage(reply.text, false))
-                listState.animateScrollToItem(messages.lastIndex)
+                val answerText = reply.text
+                messages.add(EmanuelChatMessage(answerText, false))
+
+                val answerSaved = withContext(Dispatchers.IO) {
+                    memory.saveChatMessage("EMANUEL", answerText)
+                }
+                if (!answerSaved) {
+                    error = "A resposta chegou, mas não foi salva na memória."
+                }
+
+                if (messages.isNotEmpty()) {
+                    listState.animateScrollToItem(messages.lastIndex)
+                }
             } catch (exception: Exception) {
-                error = exception.message ?: "Não foi possível obter uma resposta do Emanuel."
+                error = exception.message
+                    ?: "Não foi possível obter uma resposta do Emanuel."
             } finally {
                 loading = false
             }
@@ -124,8 +140,6 @@ fun EmanuelChat(
             .fillMaxSize()
             .background(navy)
     ) {
-
-        // Cabeçalho
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -133,18 +147,15 @@ fun EmanuelChat(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Emanuel",
                     color = gold,
                     fontSize = 23.sp
                 )
-
                 Text(
                     text = when (mode) {
-                        EmanuelMode.ONLINE -> "Online • IA em nuvem"
+                        EmanuelMode.ONLINE -> "Online • Pesquisa disponível"
                         EmanuelMode.OFFLINE -> "Offline • Modelo local"
                     },
                     color = cream.copy(alpha = 0.7f),
@@ -154,10 +165,11 @@ fun EmanuelChat(
 
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = if (mode == EmanuelMode.ONLINE)
+                color = if (mode == EmanuelMode.ONLINE) {
                     Color(0xFF174D3B)
-                else
+                } else {
                     Color(0xFF51401D)
+                }
             ) {
                 Text(
                     text = if (mode == EmanuelMode.ONLINE) "ONLINE" else "OFFLINE",
@@ -171,7 +183,6 @@ fun EmanuelChat(
             }
         }
 
-        // Conversa
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -202,9 +213,7 @@ fun EmanuelChat(
                             color = gold,
                             fontSize = 30.sp
                         )
-
                         Spacer(Modifier.height(8.dp))
-
                         Text(
                             text = "Como posso ajudar você hoje?",
                             color = cream.copy(alpha = 0.75f),
@@ -217,17 +226,19 @@ fun EmanuelChat(
             items(messages) { message ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = if (message.isUser)
+                    horizontalArrangement = if (message.isUser) {
                         Arrangement.End
-                    else
+                    } else {
                         Arrangement.Start
+                    }
                 ) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = if (message.isUser)
+                        color = if (message.isUser) {
                             Color(0xFF26344D)
-                        else
-                            panel,
+                        } else {
+                            panel
+                        },
                         modifier = Modifier.widthIn(max = 310.dp)
                     ) {
                         Text(
@@ -251,7 +262,6 @@ fun EmanuelChat(
             }
         }
 
-        // Erros
         if (error.isNotEmpty()) {
             Text(
                 text = error,
@@ -264,7 +274,6 @@ fun EmanuelChat(
             )
         }
 
-        // Campo de mensagem
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -302,10 +311,11 @@ fun EmanuelChat(
                 Icon(
                     imageVector = Icons.Default.Send,
                     contentDescription = "Enviar mensagem",
-                    tint = if (input.isNotBlank() && !loading && historyLoaded)
+                    tint = if (input.isNotBlank() && !loading && historyLoaded) {
                         gold
-                    else
+                    } else {
                         Color.Gray
+                    }
                 )
             }
         }
