@@ -1740,55 +1740,96 @@ data class SongEntry(
     val lyrics: String = ""
 )
 
-private val harpaSongs = listOf(
-    SongEntry(1, "Chuvas de Graça", "Harpa Cristã"),
-    SongEntry(2, "Saudosa Lembrança", "Harpa Cristã"),
-    SongEntry(3, "Plena Paz", "Harpa Cristã"),
-    SongEntry(4, "Deus Velará por Ti", "Harpa Cristã"),
-    SongEntry(5, "Ó Desce, Fogo Santo", "Harpa Cristã"),
-    SongEntry(6, "Na Maldição da Cruz", "Harpa Cristã"),
-    SongEntry(7, "Cristo Cura, Sim!", "Harpa Cristã"),
-    SongEntry(8, "Cristo, o Fiel Amigo", "Harpa Cristã"),
-    SongEntry(9, "Marchai, Soldados de Cristo", "Harpa Cristã"),
-    SongEntry(10, "Eu Te Louvo", "Harpa Cristã"),
-    SongEntry(11, "Ó Cristão, Eia Avante", "Harpa Cristã"),
-    SongEntry(12, "Vem Já, Pecador", "Harpa Cristã"),
-    SongEntry(13, "Jesus Comprou-me", "Harpa Cristã"),
-    SongEntry(14, "Gozo em Jesus", "Harpa Cristã"),
-    SongEntry(15, "Conversão", "Harpa Cristã"),
-    SongEntry(16, "Despertar para o Trabalho", "Harpa Cristã"),
-    SongEntry(17, "Pensando em Jesus", "Harpa Cristã"),
-    SongEntry(18, "Grata Nova", "Harpa Cristã"),
-    SongEntry(19, "O Convite de Cristo", "Harpa Cristã"),
-    SongEntry(20, "Olhai para o Cordeiro de Deus", "Harpa Cristã"),
-    SongEntry(21, "Gloriosa Aurora", "Harpa Cristã"),
-    SongEntry(22, "Ceia do Senhor", "Harpa Cristã"),
-    SongEntry(23, "Glória a Jesus", "Harpa Cristã"),
-    SongEntry(24, "Poder Pentecostal", "Harpa Cristã"),
-    SongEntry(25, "Jesus, Tu És Bom", "Harpa Cristã"),
-    SongEntry(26, "A Formosa Jerusalém", "Harpa Cristã"),
-    SongEntry(27, "Amor que Vence", "Harpa Cristã"),
-    SongEntry(28, "Deus Vai Te Guiar", "Harpa Cristã"),
-    SongEntry(29, "O Precioso Sangue", "Harpa Cristã"),
-    SongEntry(30, "Não Sou Meu", "Harpa Cristã"),
-    SongEntry(39, "Alvo Mais que a Neve", "Harpa Cristã"),
-    SongEntry(41, "A Cristo Coroai", "Harpa Cristã"),
-    SongEntry(42, "Saudai Jesus", "Harpa Cristã"),
-    SongEntry(107, "Firme nas Promessas", "Harpa Cristã"),
-    SongEntry(115, "Trabalhai e Orai", "Harpa Cristã"),
-    SongEntry(154, "Doce Nome de Jesus", "Harpa Cristã"),
-    SongEntry(193, "A Alma Abatida", "Harpa Cristã"),
-    SongEntry(212, "Os Guerreiros se Preparam", "Harpa Cristã"),
-    SongEntry(291, "A Mensagem da Cruz", "Harpa Cristã"),
-    SongEntry(301, "Vem Cear", "Harpa Cristã"),
-    SongEntry(526, "Grandioso És Tu", "Harpa Cristã"),
-    SongEntry(535, "Tu És Fiel", "Harpa Cristã"),
-    SongEntry(578, "Sossegai", "Harpa Cristã")
-)
+private fun loadHarpaSongs(context: Context): List<SongEntry> {
+    val jsonText = context.assets.open("harpa_crista_640_hinos.json")
+        .bufferedReader(Charsets.UTF_8)
+        .use { it.readText() }
+
+    val root = org.json.JSONObject(jsonText)
+    val result = mutableListOf<SongEntry>()
+
+    for (number in 1..640) {
+        val item = root.optJSONObject(number.toString()) ?: continue
+
+        val fullTitle = item.optString("hino", "Hino $number")
+        val title = fullTitle.substringAfter(" - ", fullTitle).trim()
+        val chorus = item.optString("coro", "").trim()
+        val versesObject = item.optJSONObject("verses")
+
+        val verseLines = mutableListOf<Pair<Int, String>>()
+        if (versesObject != null) {
+            val keys = versesObject.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val verseNumber = key.toIntOrNull() ?: continue
+                val verseText = versesObject.optString(key, "")
+                    .replace(Regex("\\s*<br\\s*/?>\\s*", RegexOption.IGNORE_CASE), "\n")
+                    .trim()
+                if (verseText.isNotBlank()) {
+                    verseLines.add(verseNumber to verseText)
+                }
+            }
+        }
+
+        val lyrics = buildString {
+            verseLines.sortedBy { it.first }.forEach { (verseNumber, verseText) ->
+                if (isNotEmpty()) append("\n\n")
+                append("Estrofe ")
+                append(verseNumber)
+                append("\n")
+                append(verseText)
+            }
+
+            if (chorus.isNotBlank()) {
+                val formattedChorus = chorus
+                    .replace(Regex("\\s*<br\\s*/?>\\s*", RegexOption.IGNORE_CASE), "\n")
+                    .trim()
+
+                if (isNotEmpty()) append("\n\n")
+                append("Coro\n")
+                append(formattedChorus)
+            }
+        }
+
+        result.add(
+            SongEntry(
+                number = number,
+                title = title.ifBlank { "Hino $number" },
+                category = "Harpa Cristã",
+                lyrics = lyrics
+            )
+        )
+    }
+
+    return result
+}
 
 @Composable
 fun SongsScreen(prefs: android.content.SharedPreferences) {
     val tts = rememberTts()
+    val context = LocalContext.current
+
+    var harpaSongs by remember { mutableStateOf<List<SongEntry>>(emptyList()) }
+    var harpaLoading by remember { mutableStateOf(true) }
+    var harpaError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(context) {
+        harpaLoading = true
+        harpaError = null
+        try {
+            harpaSongs = withContext(Dispatchers.IO) {
+                loadHarpaSongs(context.applicationContext)
+            }
+            if (harpaSongs.isEmpty()) {
+                harpaError = "O arquivo JSON foi carregado, mas não contém hinos válidos."
+            }
+        } catch (e: Exception) {
+            harpaSongs = emptyList()
+            harpaError = "Não foi possível carregar a Harpa. Confira se harpa_crista_640_hinos.json está em app/src/main/assets."
+        } finally {
+            harpaLoading = false
+        }
+    }
 
     var search by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Harpa Cristã") }
@@ -1890,6 +1931,14 @@ fun SongsScreen(prefs: android.content.SharedPreferences) {
         "Harpa Cristã e corinhos",
         "Hinário, cânticos e recursos de acessibilidade."
     )
+
+    if (harpaLoading) {
+        Text("Carregando os hinos da Harpa Cristã...", color = Muted)
+    } else if (harpaError != null) {
+        Text(harpaError!!, color = Gold, fontSize = 13.sp)
+    } else {
+        Text("${harpaSongs.size} hinos da Harpa carregados.", color = Muted, fontSize = 13.sp)
+    }
 
     Row(
         Modifier.fillMaxWidth(),
