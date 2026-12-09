@@ -1,4 +1,3 @@
-
 package br.com.palavradevida
 
 import android.content.ContentValues
@@ -6,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.io.Closeable
+import java.util.UUID
 
 data class EmanuelMemoryEntry(
     val id: Long,
@@ -27,9 +27,7 @@ class EmanuelMemory(context: Context) : Closeable {
         category: String = "general"
     ): Boolean {
         if (key.isBlank() || value.isBlank()) return false
-
         val now = System.currentTimeMillis()
-
         val values = ContentValues().apply {
             put("memory_key", key.trim())
             put("memory_value", value)
@@ -37,14 +35,36 @@ class EmanuelMemory(context: Context) : Closeable {
             put("created_at", now)
             put("updated_at", now)
         }
-
         return try {
             helper.writableDatabase.insertWithOnConflict(
-                "memories",
-                null,
-                values,
-                SQLiteDatabase.CONFLICT_REPLACE
+                "memories", null, values, SQLiteDatabase.CONFLICT_REPLACE
             ) != -1L
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Salva mensagens de USER e EMANUEL na mesma memória SQLite,
+     * independentemente de o aplicativo estar online ou offline.
+     */
+    @Synchronized
+    fun saveChatMessage(role: String, content: String): Boolean {
+        val normalizedRole = role.trim().uppercase()
+        if (normalizedRole != "USER" && normalizedRole != "EMANUEL") return false
+        if (content.isBlank()) return false
+
+        val now = System.currentTimeMillis()
+        val uniqueKey = "chat_${now}_${UUID.randomUUID()}"
+        val values = ContentValues().apply {
+            put("memory_key", uniqueKey)
+            put("memory_value", "$normalizedRole\n$content")
+            put("category", "chat")
+            put("created_at", now)
+            put("updated_at", now)
+        }
+        return try {
+            helper.writableDatabase.insertOrThrow("memories", null, values) != -1L
         } catch (_: Exception) {
             false
         }
@@ -53,18 +73,11 @@ class EmanuelMemory(context: Context) : Closeable {
     @Synchronized
     fun recall(key: String): EmanuelMemoryEntry? {
         val cursor = helper.readableDatabase.query(
-            "memories",
-            null,
-            "memory_key = ?",
-            arrayOf(key.trim()),
-            null,
-            null,
-            null
+            "memories", null, "memory_key = ?", arrayOf(key.trim()),
+            null, null, null
         )
-
         cursor.use {
             if (!it.moveToFirst()) return null
-
             return EmanuelMemoryEntry(
                 id = it.getLong(it.getColumnIndexOrThrow("id")),
                 key = it.getString(it.getColumnIndexOrThrow("memory_key")),
@@ -79,10 +92,8 @@ class EmanuelMemory(context: Context) : Closeable {
     @Synchronized
     fun recallAll(): List<EmanuelMemoryEntry> {
         val result = mutableListOf<EmanuelMemoryEntry>()
-
         helper.readableDatabase.rawQuery(
-            "SELECT * FROM memories ORDER BY updated_at DESC",
-            null
+            "SELECT * FROM memories ORDER BY updated_at DESC, id DESC", null
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 result.add(
@@ -97,22 +108,15 @@ class EmanuelMemory(context: Context) : Closeable {
                 )
             }
         }
-
         return result
     }
 
     @Synchronized
     fun recallByCategory(category: String): List<EmanuelMemoryEntry> {
         val result = mutableListOf<EmanuelMemoryEntry>()
-
         helper.readableDatabase.query(
-            "memories",
-            null,
-            "category = ?",
-            arrayOf(category),
-            null,
-            null,
-            "updated_at DESC"
+            "memories", null, "category = ?", arrayOf(category),
+            null, null, "created_at ASC, id ASC"
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 result.add(
@@ -127,25 +131,20 @@ class EmanuelMemory(context: Context) : Closeable {
                 )
             }
         }
-
         return result
     }
 
     @Synchronized
     fun forget(key: String): Boolean {
         return helper.writableDatabase.delete(
-            "memories",
-            "memory_key = ?",
-            arrayOf(key.trim())
+            "memories", "memory_key = ?", arrayOf(key.trim())
         ) > 0
     }
 
     @Synchronized
     fun forgetCategory(category: String): Int {
         return helper.writableDatabase.delete(
-            "memories",
-            "category = ?",
-            arrayOf(category)
+            "memories", "category = ?", arrayOf(category)
         )
     }
 
@@ -159,10 +158,10 @@ class EmanuelMemory(context: Context) : Closeable {
         }
     }
 
+    @Synchronized
     fun count(): Int {
         helper.readableDatabase.rawQuery(
-            "SELECT COUNT(*) FROM memories",
-            null
+            "SELECT COUNT(*) FROM memories", null
         ).use {
             return if (it.moveToFirst()) it.getInt(0) else 0
         }
@@ -174,12 +173,7 @@ class EmanuelMemory(context: Context) : Closeable {
 }
 
 private class MemoryDatabase(context: Context) :
-    SQLiteOpenHelper(
-        context,
-        "emanuel_memory.db",
-        null,
-        1
-    ) {
+    SQLiteOpenHelper(context, "emanuel_memory.db", null, 1) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -194,7 +188,6 @@ private class MemoryDatabase(context: Context) :
             )
             """.trimIndent()
         )
-
         db.execSQL(
             """
             CREATE INDEX index_memories_category
