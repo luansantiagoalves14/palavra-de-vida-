@@ -15,15 +15,23 @@ class EmanuelOffline(
 ) {
 
     companion object {
+
         const val DEFAULT_LOCAL_ENDPOINT =
             "http://127.0.0.1:8080/v1/chat/completions"
 
-        private const val MAX_TOKENS = 96
+        // Tokens são unidades de texto processadas pelo modelo.
+        // 256 permite respostas maiores que o limite anterior de 96.
+        private const val MAX_TOKENS = 256
     }
 
-    private val nativeEngine = EmanuelNative()
-    private val executor = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val nativeEngine =
+        EmanuelNative()
+
+    private val executor =
+        Executors.newSingleThreadExecutor()
+
+    private val mainHandler =
+        Handler(Looper.getMainLooper())
 
     @Volatile
     private var closed = false
@@ -39,9 +47,13 @@ class EmanuelOffline(
     private var loading = true
 
     init {
+
         executor.execute {
+
             try {
+
                 if (!closed) {
+
                     nativeLoaded = nativeEngine.load(
                         context.applicationContext
                     )
@@ -52,10 +64,14 @@ class EmanuelOffline(
                         nativeEngine.lastError
                     }
                 }
+
             } catch (e: Exception) {
+
                 nativeLoaded = false
+
                 loadingError = e.message
                     ?: "Falha ao carregar o modelo GGUF."
+
             } finally {
                 loading = false
             }
@@ -67,6 +83,7 @@ class EmanuelOffline(
         onResponse: (String) -> Unit,
         onError: (String) -> Unit
     ) {
+
         if (closed) {
             deliverError(
                 "O Emanuel offline está fechado.",
@@ -83,58 +100,74 @@ class EmanuelOffline(
             return
         }
 
-        executor.execute {
-            if (closed) return@execute
+        try {
 
-            if (loading) {
-                deliverError(
-                    "O Emanuel ainda está carregando o modelo. Aguarde um instante.",
-                    onError
-                )
-                return@execute
-            }
-
-            if (!nativeLoaded) {
-                deliverError(
-                    "Modelo GGUF indisponível: $loadingError",
-                    onError
-                )
-                return@execute
-            }
-
-            try {
-                val response = nativeEngine.generate(
-                    prompt = message,
-                    maxTokens = MAX_TOKENS
-                )
+            executor.execute {
 
                 if (closed) return@execute
 
-                if (response.isBlank() ||
-                    response.startsWith("ERRO_NATIVE:")
-                ) {
+                if (loading) {
                     deliverError(
-                        response.ifBlank {
-                            "O modelo não conseguiu gerar uma resposta."
-                        },
+                        "O Emanuel ainda está carregando o modelo. Aguarde um instante.",
                         onError
                     )
                     return@execute
                 }
 
-                mainHandler.post {
-                    if (!closed) {
-                        onResponse(response.trim())
-                    }
+                if (!nativeLoaded) {
+                    deliverError(
+                        "Modelo GGUF indisponível: $loadingError",
+                        onError
+                    )
+                    return@execute
                 }
 
-            } catch (e: Exception) {
-                deliverError(
-                    e.message
-                        ?: "Erro ao executar o modelo local.",
-                    onError
-                )
+                try {
+
+                    val response = nativeEngine.generate(
+                        prompt = message,
+                        maxTokens = MAX_TOKENS
+                    )
+
+                    if (closed) return@execute
+
+                    if (
+                        response.isBlank() ||
+                        response.startsWith("ERRO_NATIVE:")
+                    ) {
+
+                        deliverError(
+                            response.ifBlank {
+                                "O modelo não conseguiu gerar uma resposta."
+                            },
+                            onError
+                        )
+
+                        return@execute
+                    }
+
+                    mainHandler.post {
+                        if (!closed) {
+                            onResponse(response.trim())
+                        }
+                    }
+
+                } catch (e: Exception) {
+
+                    deliverError(
+                        e.message
+                            ?: "Erro ao executar o modelo local.",
+                        onError
+                    )
+                }
             }
+
+        } catch (_: Exception) {
+
+            deliverError(
+                "Não foi possível iniciar o modelo local.",
+                onError
+            )
         }
     }
 
@@ -150,8 +183,8 @@ class EmanuelOffline(
     }
 
     fun clearConversation() {
-        // O histórico é administrado pelo EmanuelBrain.
-        // O contexto neural é limpo pelo JNI.
+        // O histórico é montado pelo EmanuelBrain e enviado no prompt.
+        // Não chamar métodos JNI inexistentes.
     }
 
     fun close() {
@@ -159,9 +192,16 @@ class EmanuelOffline(
 
         closed = true
 
-        executor.execute {
-            nativeEngine.unload()
-            nativeLoaded = false
+        try {
+            executor.execute {
+                try {
+                    nativeEngine.unload()
+                } finally {
+                    nativeLoaded = false
+                }
+            }
+        } catch (_: Exception) {
+            // Executor já encerrado.
         }
 
         executor.shutdown()
