@@ -235,8 +235,9 @@ fun PalavraDeVidaApp(prefs: android.content.SharedPreferences) {
         )
     }
     // Um único cérebro coordena os dois provedores e usa a mesma memória SQLite.
-    val emanuelBrain = remember(emanuelOnline, emanuelOffline, emanuelMemory) {
+    val emanuelBrain = remember(context, emanuelOnline, emanuelOffline, emanuelMemory) {
         EmanuelBrain(
+            context = context.applicationContext,
             online = emanuelOnline,
             offline = emanuelOffline,
             memory = emanuelMemory
