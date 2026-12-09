@@ -1,0 +1,123 @@
+
+[
+  {
+    "termo": "Ágape",
+    "original": "ἀγάπη",
+    "idioma": "Grego",
+    "transliteracao": "Agápē",
+    "significado": "Amor, especialmente o amor expresso por Deus e o amor ao próximo.",
+    "referencia": "1 João 4:8"
+  },
+  {
+    "termo": "Logos",
+    "original": "λόγος",
+    "idioma": "Grego",
+    "transliteracao": "Lógos",
+    "significado": "Palavra, discurso ou mensagem. Em João 1, identifica Cristo como o Verbo.",
+    "referencia": "João 1:1"
+  },
+  {
+    "termo": "Ruach",
+    "original": "רוּחַ",
+    "idioma": "Hebraico",
+    "transliteracao": "Rúach",
+    "significado": "Vento, sopro ou espírito, conforme o contexto.",
+    "referencia": "Gênesis 1:2"
+  },
+  {
+    "termo": "Shalom",
+    "original": "שָׁלוֹם",
+    "idioma": "Hebraico",
+    "transliteracao": "Shalom",
+    "significado": "Paz, integridade, bem-estar e plenitude.",
+    "referencia": "Números 6:26"
+  },
+  {
+    "termo": "Hesed",
+    "original": "חֶסֶד",
+    "idioma": "Hebraico",
+    "transliteracao": "Chésed",
+    "significado": "Amor leal, bondade e misericórdia demonstrados em uma relação de fidelidade.",
+    "referencia": "Salmos 136:1"
+  },
+  {
+    "termo": "Elohim",
+    "original": "אֱלֹהִים",
+    "idioma": "Hebraico",
+    "transliteracao": "Elohim",
+    "significado": "Designação de Deus, traduzida como Deus em muitos contextos bíblicos.",
+    "referencia": "Gênesis 1:1"
+  },
+  {
+    "termo": "Abba",
+    "original": "אַבָּא",
+    "idioma": "Aramaico",
+    "transliteracao": "Abba",
+    "significado": "Forma familiar de tratamento para pai.",
+    "referencia": "Marcos 14:36"
+  },
+  {
+    "termo": "Maranata",
+    "original": "מָרַנָא תָא",
+    "idioma": "Aramaico",
+    "transliteracao": "Maranatha",
+    "significado": "Expressão tradicionalmente entendida como 'Vem, Senhor' ou 'Nosso Senhor veio', conforme a interpretação da expressão.",
+    "referencia": "1 Coríntios 16:22"
+  },
+  {
+    "termo": "Ekklesia",
+    "original": "ἐκκλησία",
+    "idioma": "Grego",
+    "transliteracao": "Ekklēsía",
+    "significado": "Assembleia ou congregação; no Novo Testamento, comunidade dos cristãos.",
+    "referencia": "Mateus 16:18"
+  },
+  {
+    "termo": "Christos",
+    "original": "Χριστός",
+    "idioma": "Grego",
+    "transliteracao": "Christós",
+    "significado": "Ungido; equivalente grego de Messias.",
+    "referencia": "João 1:41"
+  },
+  {
+    "termo": "Nephesh",
+    "original": "נֶפֶשׁ",
+    "idioma": "Hebraico",
+    "transliteracao": "Néfesh",
+    "significado": "Vida, ser vivente, pessoa ou alma, dependendo do contexto.",
+    "referencia": "Gênesis 2:7"
+  },
+  {
+    "termo": "Amen",
+    "original": "אָמֵן",
+    "idioma": "Hebraico",
+    "transliteracao": "Amén",
+    "significado": "Expressão de confirmação, concordância ou fidelidade: assim seja.",
+    "referencia": "Deuteronômio 27:26"
+  },
+  {
+    "termo": "Dabar",
+    "original": "דָּבָר",
+    "idioma": "Hebraico",
+    "transliteracao": "Dávar",
+    "significado": "Palavra, declaração, assunto ou acontecimento.",
+    "referencia": "Salmos 33:6"
+  },
+  {
+    "termo": "Diatheke",
+    "original": "διαθήκη",
+    "idioma": "Grego",
+    "transliteracao": "Diathēkē",
+    "significado": "Aliança ou pacto.",
+    "referencia": "Lucas 22:20"
+  },
+  {
+    "termo": "Soteria",
+    "original": "σωτηρία",
+    "idioma": "Grego",
+    "transliteracao": "Sōtēría",
+    "significado": "Salvação ou livramento.",
+    "referencia": "Efésios 1:13"
+  }
+]
