@@ -1,4 +1,3 @@
-
 package br.com.palavradevida
 
 import androidx.compose.foundation.clickable
@@ -43,17 +42,15 @@ fun DictionaryScreen() {
 
     val pageSize = 40
 
-    val languages = listOf(
-        "Todos",
-        "Português",
-        "Hebraico",
-        "Aramaico",
-        "Grego koiné",
-        "Latim",
-        "Latim / Romano"
-    )
+    val languages = remember(imported) {
+        listOf("Todos") + imported
+            .map { it.language }
+            .distinct()
+            .sorted()
+    }
 
     LaunchedEffect(context) {
+
         imported = withContext(Dispatchers.IO) {
             try {
                 BiblicalDictionary.load(context)
@@ -66,13 +63,11 @@ fun DictionaryScreen() {
     }
 
     val allEntries = remember(imported) {
-        (bibleDictionary + imported)
-            .distinctBy {
-                BiblicalDictionary.normalizeTerm(it.word)
-            }
-            .sortedBy {
-                it.word.lowercase()
-            }
+        imported.distinctBy {
+            BiblicalDictionary.normalizeTerm(it.word)
+        }.sortedBy {
+            BiblicalDictionary.normalizeTerm(it.word)
+        }
     }
 
     val filtered = allEntries.filter { entry ->
@@ -117,7 +112,7 @@ fun DictionaryScreen() {
 
         PageTitle(
             "Dicionário Bíblico",
-            "Consulte palavras, idiomas originais e seus significados."
+            "Consulte palavras e seus significados nas Escrituras."
         )
 
         OutlinedTextField(
@@ -144,6 +139,7 @@ fun DictionaryScreen() {
         }
 
         Box {
+
             OutlinedButton(
                 onClick = { menuOpen = true },
                 modifier = Modifier.fillMaxWidth()
@@ -155,7 +151,9 @@ fun DictionaryScreen() {
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false }
             ) {
+
                 languages.forEach { language ->
+
                     DropdownMenuItem(
                         text = { Text(language) },
                         onClick = {
@@ -170,8 +168,10 @@ fun DictionaryScreen() {
         }
 
         if (loading) {
+
             CircularProgressIndicator()
             Text("Carregando dicionário...")
+
         } else {
 
             Text(
@@ -192,6 +192,7 @@ fun DictionaryScreen() {
                 Card(
                     modifier = Modifier.fillMaxWidth()
                 ) {
+
                     Column(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement =
@@ -207,9 +208,11 @@ fun DictionaryScreen() {
                         Text(entry.language)
 
                         if (entry.original.isNotBlank()) {
+
                             HorizontalDivider()
 
                             Text("Forma original")
+
                             Text(
                                 entry.original,
                                 fontSize = 23.sp
@@ -217,6 +220,7 @@ fun DictionaryScreen() {
                         }
 
                         if (entry.transliteration.isNotBlank()) {
+
                             Text("Transliteração")
                             Text(entry.transliteration)
                         }
@@ -227,17 +231,21 @@ fun DictionaryScreen() {
                         Text(entry.definition)
 
                         if (entry.biblicalMeaning.isNotBlank()) {
+
                             Text("Explicação adicional")
                             Text(entry.biblicalMeaning)
                         }
 
                         if (entry.references.isNotBlank()) {
+
                             Text("Referências bíblicas")
                             Text(entry.references)
                         }
 
                         if (entry.notes.isNotBlank()) {
+
                             HorizontalDivider()
+
                             Text(
                                 entry.notes,
                                 color = MaterialTheme.colorScheme.secondary
@@ -257,6 +265,7 @@ fun DictionaryScreen() {
                                 selected = entry
                             }
                     ) {
+
                         Column(
                             modifier = Modifier.padding(15.dp),
                             verticalArrangement =
@@ -289,6 +298,7 @@ fun DictionaryScreen() {
                 }
 
                 if (pageCount > 1) {
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement =
