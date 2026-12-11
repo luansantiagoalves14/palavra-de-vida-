@@ -1,4 +1,3 @@
-
 package br.com.palavradevida
 
 import android.content.Context
@@ -7,6 +6,17 @@ import android.text.Html
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.Normalizer
+
+data class BibleDictionaryEntry(
+    val word: String,
+    val language: String,
+    val original: String,
+    val transliteration: String,
+    val definition: String,
+    val biblicalMeaning: String,
+    val references: String,
+    val notes: String = ""
+)
 
 object BiblicalDictionary {
 
@@ -78,6 +88,7 @@ object BiblicalDictionary {
                         .use { it.readText() }
 
                     val json = JSONObject(content)
+
                     val entries =
                         json.optJSONArray(letter.uppercase()) ?: continue
 
@@ -117,6 +128,7 @@ object BiblicalDictionary {
                         val references = mutableListOf<String>()
 
                         for (r in 0 until referencesArray.length()) {
+
                             val reference =
                                 cleanText(referencesArray.optString(r))
 
@@ -148,7 +160,7 @@ object BiblicalDictionary {
                     }
 
                 } catch (_: Exception) {
-                    // Um arquivo ausente não impede os demais de carregar.
+                    // Um arquivo ausente ou inválido não impede os demais.
                 }
             }
         }
